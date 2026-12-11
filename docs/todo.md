@@ -18,7 +18,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 6. [x] **ログの実装方針** — 完了。結果は [api-design.md](api-design.md#10-ログの実装方針)。`log/slog`を採用し公開面に出す、レベルはDebug/Info/Warn/Error（既定Info、性能モードはError）、出力先はstdout/stderr/syslog、syslogファシリティ既定は`LOG_DAEMON`。
 7. [x] **統計/Prometheusの実装方針** — 完了。結果は [api-design.md](api-design.md#11-統計--prometheus-の実装方針)。`prometheus/client_golang`を採用、未知QTYPE/RCODEは単一バケット(`UNKNOWN`)に丸めてカーディナリティ有界化。`MetricsConfig`に設定集約。
 8. [x] **シグナルの扱い** — 完了。結果は [api-design.md](api-design.md#12-シグナルの扱い)。SIGTERM/SIGINTでgraceful shutdown、SIGHUPリロードは対象外。ハンドラはフレームワークが既定で設置（`Config.HandleSignals`、既定true、opt-out可）。
-9. [ ] **ソケット処理方針（性能に影響）** — UDP単一ソケットか SO_REUSEPORT で複数ソケット＋複数goroutineか、TCP acceptループの構成。
+9. [x] **ソケット処理方針（性能に影響）** — 完了。結果は [api-design.md](api-design.md#13-ソケット処理方針性能に影響)。UDPは`SO_REUSEPORT`が使える環境では複数ソケット（既定ソケット数=GOMAXPROCS）、使えない環境では単一ソケットに自動フォールバック（どちらでも動作、性能試験はLinuxのみ）。TCPはリスナごとacceptループ1本＋接続ごとgoroutine、同時接続数は`MaxTCPConns`セマフォで制限。
 10. [ ] **テスト方針** — 単体/結合（dig/delv併用）、性能計測ツール（dnsperf 等）。
 11. [ ] **CIの有無・構成** — GitHub Actions 等。
 
