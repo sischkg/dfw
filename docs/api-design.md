@@ -275,3 +275,37 @@ dnsmsg の `SupportedTSIGAlgorithms()` が返す全セットを採用する（HM
 
 - 既定: **300 秒**（dnsmsg の `TSIGDefaultFudge = 300` に合わせる。RFC 8945 でも一般的な値）。
 - 検証・署名時に利用者が上書きできる（異常応答テスト用に過大・過小な fudge も指定可能）。
+
+---
+
+## 10. ログの実装方針
+
+### ライブラリ
+
+標準ライブラリの **`log/slog`** を採用（構造化ログ。最小Goバージョン 1.27 で利用可能）。slog を公開面に出し、DFW が出力先に応じた `slog.Handler` を構築する。利用者にはハンドラ内で同じストリームに書けるよう `*slog.Logger` を提供する。
+
+### ログレベル
+
+slog 標準の **Debug / Info / Warn / Error** の4段階。性能要件の「エラー以外を出力しない」モードは `Level = slog.LevelError` で表現する。
+
+### 出力先と設定
+
+```go
+type LogConfig struct {
+    Output         LogOutput       // Stdout / Stderr / Syslog
+    Level          slog.Level      // 既定 Info
+    Format         LogFormat       // Text / JSON（既定 Text）
+    SyslogFacility syslog.Priority // Output=Syslog のとき。既定 LOG_DAEMON
+}
+
+type LogOutput int
+const (
+    LogStdout LogOutput = iota
+    LogStderr
+    LogSyslog
+)
+```
+
+- 出力先は要件どおり stdout / stderr / syslog のいずれか。
+- syslog は `log/syslog` を用い、ファシリティの既定は **`LOG_DAEMON`**（デーモン向けの一般的ファシリティ）。利用者が変更可能。
+- クエリ/リプライログ（JSON/base64）は本ログとは別経路で出力する（詳細は該当項目で確定）。
