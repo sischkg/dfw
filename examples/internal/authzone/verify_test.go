@@ -15,7 +15,7 @@ func TestSignedZoneVerifies(t *testing.T) {
 		sign func(*Zone) (*Zone, error)
 	}{
 		{"NSEC", func(z *Zone) (*Zone, error) { return z.SignNSEC() }},
-		{"NSEC3", func(z *Zone) (*Zone, error) { return z.SignNSEC3(1) }},
+		{"NSEC3", func(z *Zone) (*Zone, error) { return z.SignNSEC3(0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			z, err := tc.sign(New("example.com.", 3600).

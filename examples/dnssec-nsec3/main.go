@@ -10,9 +10,10 @@
 //	dig @127.0.0.1 -p 8053 +dnssec example.com NSEC3PARAM
 //	dig @127.0.0.1 -p 8053 +dnssec example.com DNSKEY
 //
-// NSEC3 uses 1 iteration and an empty salt. RFC 9276 recommends 0 iterations,
-// but this dnsmsg version requires a non-zero count. Positive answers validate;
-// the NSEC3 denial-of-existence proofs are simplified (see the authzone doc).
+// NSEC3 uses 0 iterations and an empty salt (the RFC 9276 recommendation).
+// Positive answers validate; NSEC3 denial-of-existence proofs are out of scope
+// for this example, so negative answers carry only the signed SOA (see the
+// authzone doc).
 package main
 
 import (
@@ -34,7 +35,7 @@ func main() {
 		A("www.example.com.", "192.0.2.80").
 		AAAA("www.example.com.", "2001:db8::80").
 		TXT("example.com.", "dfw dnssec nsec3 example").
-		SignNSEC3(1)
+		SignNSEC3(0)
 	if err != nil {
 		log.Fatalf("build zone: %v", err)
 	}

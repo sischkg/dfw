@@ -142,9 +142,8 @@ func (z *Zone) Finalize() (*Zone, error) {
 // NSEC and returns the ready-to-serve zone.
 func (z *Zone) SignNSEC() (*Zone, error) { return z.sign(NSEC, 0) }
 
-// SignNSEC3 is like SignNSEC but uses NSEC3. iterations must be non-zero for
-// this dnsmsg version (RFC 9276 recommends 0, which the library does not yet
-// accept, so pass 1).
+// SignNSEC3 is like SignNSEC but uses NSEC3. Pass 0 iterations and no salt for
+// the RFC 9276 recommendation.
 func (z *Zone) SignNSEC3(iterations uint16) (*Zone, error) { return z.sign(NSEC3, iterations) }
 
 func (z *Zone) sign(mode Mode, iterations uint16) (*Zone, error) {
@@ -182,43 +181,8 @@ func (z *Zone) sign(mode Mode, iterations uint16) (*Zone, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mode == NSEC3 {
-		if signRRs, err = z.fixNSEC3PARAM(signRRs, key, iterations); err != nil {
-			return nil, err
-		}
-	}
 	z.build(signRRs)
 	return z, nil
-}
-
-// fixNSEC3PARAM replaces the NSEC3PARAM record (and its RRSIG) produced by this
-// dnsmsg version, which incorrectly appends a type bitmap to the NSEC3PARAM
-// RDATA (RFC 5155 Section 4 defines none, so resolvers reject the record). It
-// publishes a bitmap-free NSEC3PARAM and signs it afresh so it still validates.
-func (z *Zone) fixNSEC3PARAM(rrs []dnsmsg.ResourceRecord, key *dnsmsg.DNSSECKey, iterations uint16) ([]dnsmsg.ResourceRecord, error) {
-	kept := rrs[:0]
-	for _, rr := range rrs {
-		if rr.Type == dnsmsg.TYPE_NSEC3PARAM {
-			continue
-		}
-		if rr.Type == dnsmsg.TYPE_RRSIG {
-			if sig, ok := rr.RData.(dnsmsg.RecordRRSIG); ok && sig.TypeCovered == uint16(dnsmsg.TYPE_NSEC3PARAM) {
-				continue
-			}
-		}
-		kept = append(kept, rr)
-	}
-	param := dnsmsg.NewRecordNSEC3PARAM(1, 0, iterations, nil, nil)
-	rs := dnsmsg.NewRRSet(z.origin, dnsmsg.CLASS_IN, dnsmsg.TYPE_NSEC3PARAM, z.ttl, param)
-	sig, err := z.keys.SignRRSet(&rs, key)
-	if err != nil {
-		return nil, err
-	}
-	kept = append(kept,
-		dnsmsg.ResourceRecord{Name: z.origin, Class: dnsmsg.CLASS_IN, Type: dnsmsg.TYPE_NSEC3PARAM, TTL: z.ttl, RData: param},
-		dnsmsg.ResourceRecord{Name: z.origin, Class: dnsmsg.CLASS_IN, Type: dnsmsg.TYPE_RRSIG, TTL: z.ttl, RData: *sig},
-	)
-	return kept, nil
 }
 
 // build flattens the original and signing records into the lookup index.
@@ -418,25 +382,22 @@ func (z *Zone) addSOA(resp *dnsmsg.Message, do bool) {
 	}
 }
 
-// addDenial appends a best-effort NSEC/NSEC3 proof. This is illustrative: for an
-// existing owner (NODATA) it is the owner's own record and is correct; for
-// NXDOMAIN it is the canonical predecessor's record, which a strict validator
-// may still reject because the full closest-encloser and wildcard proofs are
-// not generated.
+// addDenial appends a best-effort NSEC proof for NSEC-signed zones: the queried
+// name's own NSEC for NODATA, or the canonical predecessor's NSEC for NXDOMAIN.
+// A strict validator may still reject it because the full closest-encloser and
+// wildcard proofs are not generated. For NSEC3-signed zones no proof is added:
+// the owner names are hashed, so a correct closest-encloser proof is beyond this
+// example's scope; such answers carry only the signed SOA.
 func (z *Zone) addDenial(resp *dnsmsg.Message, qname dnsmsg.DomainName, do bool) {
-	if !do || z.mode == Unsigned {
+	if !do || z.mode != NSEC {
 		return
-	}
-	denial := dnsmsg.TYPE_NSEC
-	if z.mode == NSEC3 {
-		denial = dnsmsg.TYPE_NSEC3
 	}
 	owner := z.denialOwner(qname)
 	if owner == "" {
 		return
 	}
-	resp.AuthoritySection = append(resp.AuthoritySection, z.index[owner][denial]...)
-	resp.AuthoritySection = append(resp.AuthoritySection, z.rrsigFor(owner, denial)...)
+	resp.AuthoritySection = append(resp.AuthoritySection, z.index[owner][dnsmsg.TYPE_NSEC]...)
+	resp.AuthoritySection = append(resp.AuthoritySection, z.rrsigFor(owner, dnsmsg.TYPE_NSEC)...)
 }
 
 // denialOwner returns the owner whose denial record covers qname: the exact

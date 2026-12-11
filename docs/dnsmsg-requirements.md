@@ -154,16 +154,10 @@ const RCodeBadVers uint16 = 16 // RFC 6891
 
 ---
 
-## DFW 実装中に発見した dnsmsg の不具合（要修正）
+## DFW 実装中に発見した dnsmsg の不具合（修正済み ✅）
 
-DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）で判明した事項。DFW 側では回避しているが、dnsmsg 本体の修正が望ましい。詳細な修正依頼は [dnsmsg-fix-request.md](dnsmsg-fix-request.md) を参照。
+DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）で判明し、dnsmsg 本体で修正された事項（`v0.1.1-0.20261211211223-0d260c343ab4` で確認）。詳細と修正確認は [dnsmsg-fix-request.md](dnsmsg-fix-request.md) を参照。DFW 側の暫定回避コードは削除済み。
 
-1. **NSEC3PARAM に型ビットマップが付く（RFC 5155 §4 違反）** — `RecordNSEC3PARAM` が `Types` フィールドを持ち、`AppendWireFormat` が型ビットマップを RDATA に追記する。NSEC3PARAM の RDATA は「ハッシュアルゴリズム・フラグ・反復回数・ソルト長・ソルト」のみで型ビットマップを持たない。このため `dig` 等のリゾルバが応答を不正パケット（FORMERR）として拒否する。
-   - 回避策（サンプル側）: `NewRecordNSEC3PARAM(1,0,iterations,nil,nil)` で型なしの NSEC3PARAM を作り直し、再署名して公開（`authzone.fixNSEC3PARAM`）。
-   - 推奨修正: `RecordNSEC3PARAM` から `Types` を廃し、`AppendWireFormat` で型ビットマップを書かない。`Zone.SignNSEC3` も `NewRecordNSEC3PARAM` へ型リストを渡さないようにする。
-
-2. **`Zone.SignNSEC3` が NSEC3 レコードのオーナー名をハッシュ名にしない** — RFC 5155 では NSEC3 RR のオーナー名は「base32hex(ハッシュ値).ゾーン名」だが、`SignNSEC3` は元のオーナー名のまま NSEC3 RR を生成する。このため厳密な検証器での不在証明（NXDOMAIN/NODATA）が成立しない。サンプルの肯定応答（RRSIG 付き）は正しく検証できるが、不在証明は簡易版にとどめている。
-   - 推奨修正: NSEC3 RR のオーナー名をハッシュ化した名前にする。
-
-3. **NSEC3 の反復回数 0 を受け付けない** — `SignNSEC3` は `iterations == 0` をエラーにするが、RFC 9276 は 0 回を推奨する。サンプルでは暫定的に 1 を使用。
-   - 推奨修正: `iterations == 0` を許可する。
+1. **NSEC3PARAM に型ビットマップが付く（RFC 5155 §4 違反）** → ✅ `RecordNSEC3PARAM` から `Types` を廃止し、RDATA は Hash/Flags/Iterations/Salt のみ。
+2. **`Zone.SignNSEC3` が NSEC3 レコードのオーナー名をハッシュ名にしない** → ✅ base32hex のハッシュ名（RFC 5155 §7.1）を使うよう修正。
+3. **NSEC3 の反復回数 0 を受け付けない** → ✅ `iterations == 0` を許可（サンプルは RFC 9276 推奨の 0 回に変更）。
