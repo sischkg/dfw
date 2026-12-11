@@ -95,6 +95,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 
 - [x] 要件定義（docs/requirements.md）
 - [x] dnsmsg 機能棚卸し（docs/dnsmsg-audit.md）
+- [x] dnsmsg への機能追加要件（docs/dnsmsg-requirements.md）— 必須はEDNS拡張RCODE(BADVERS)表現、推奨はOPCODE/RCODE定数
 - [x] README（概要・DNSSEC用途・ビルド/実行プレースホルダ）
 - [x] devcontainer（Go 1.27）
 - [x] .gitignore、git初期化・初回コミット
