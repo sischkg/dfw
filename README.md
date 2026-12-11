@@ -119,7 +119,7 @@ go run ./skeleton -listen 127.0.0.1:8053
 ## 設計ドキュメント
 
 * [公開API設計](docs/api-design.md)
-* [dnsmsg 機能棚卸し](docs/dnsmsg-audit.md) / [dnsmsg への追加要件](docs/dnsmsg-requirements.md)
+* [dnsmsg 機能棚卸し](docs/dnsmsg-audit.md) / [dnsmsg への追加要件](docs/dnsmsg-requirements.md) / [dnsmsg 修正依頼](docs/dnsmsg-fix-request.md)
 
 ## ドキュメント
 

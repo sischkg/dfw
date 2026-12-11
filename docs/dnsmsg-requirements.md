@@ -156,7 +156,7 @@ const RCodeBadVers uint16 = 16 // RFC 6891
 
 ## DFW 実装中に発見した dnsmsg の不具合（要修正）
 
-DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）で判明した事項。DFW 側では回避しているが、dnsmsg 本体の修正が望ましい。
+DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）で判明した事項。DFW 側では回避しているが、dnsmsg 本体の修正が望ましい。詳細な修正依頼は [dnsmsg-fix-request.md](dnsmsg-fix-request.md) を参照。
 
 1. **NSEC3PARAM に型ビットマップが付く（RFC 5155 §4 違反）** — `RecordNSEC3PARAM` が `Types` フィールドを持ち、`AppendWireFormat` が型ビットマップを RDATA に追記する。NSEC3PARAM の RDATA は「ハッシュアルゴリズム・フラグ・反復回数・ソルト長・ソルト」のみで型ビットマップを持たない。このため `dig` 等のリゾルバが応答を不正パケット（FORMERR）として拒否する。
    - 回避策（サンプル側）: `NewRecordNSEC3PARAM(1,0,iterations,nil,nil)` で型なしの NSEC3PARAM を作り直し、再署名して公開（`authzone.fixNSEC3PARAM`）。
