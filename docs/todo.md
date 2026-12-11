@@ -19,7 +19,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 7. [x] **統計/Prometheusの実装方針** — 完了。結果は [api-design.md](api-design.md#11-統計--prometheus-の実装方針)。`prometheus/client_golang`を採用、未知QTYPE/RCODEは単一バケット(`UNKNOWN`)に丸めてカーディナリティ有界化。`MetricsConfig`に設定集約。
 8. [x] **シグナルの扱い** — 完了。結果は [api-design.md](api-design.md#12-シグナルの扱い)。SIGTERM/SIGINTでgraceful shutdown、SIGHUPリロードは対象外。ハンドラはフレームワークが既定で設置（`Config.HandleSignals`、既定true、opt-out可）。
 9. [x] **ソケット処理方針（性能に影響）** — 完了。結果は [api-design.md](api-design.md#13-ソケット処理方針性能に影響)。UDPは`SO_REUSEPORT`が使える環境では複数ソケット（既定ソケット数=GOMAXPROCS）、使えない環境では単一ソケットに自動フォールバック（どちらでも動作、性能試験はLinuxのみ）。TCPはリスナごとacceptループ1本＋接続ごとgoroutine、同時接続数は`MaxTCPConns`セマフォで制限。
-10. [ ] **テスト方針** — 単体/結合（dig/delv併用）、性能計測ツール（dnsperf 等）。
+10. [x] **テスト方針** — 完了。結果は [api-design.md](api-design.md#14-テスト方針)。単体はGo標準testingのテーブル駆動、結合はプログラムクライアント＋dig/delv併用（delvでDNSSEC検証）、性能計測はdnsperf。devcontainerに`dnsutils`・`dnsperf`追加が必要。
 11. [ ] **CIの有無・構成** — GitHub Actions 等。
 
 ---
