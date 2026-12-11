@@ -424,6 +424,14 @@ Go 標準 `testing` によるテーブル駆動テスト。COUNT算出・TC切�
 - プログラムクライアント: Go 製のテストクライアント（自前トランスポート or テスト用クライアント）で応答内容を詳細にアサートし、CI で自動実行する。
 - dig / delv: 実相互運用の確認に用いる。特に delv で DNSSEC 検証挙動を確認する。devcontainer に `dnsutils`（BIND 付属）を追加する。
 
+### CI
+
+**GitHub Actions** を使用する（`ubuntu-latest`、Go 1.27。テストは Linux のみ）。
+
+- ジョブ: `gofmt` チェック → `go vet` → **`golangci-lint`**（staticcheck を含む集約リンタ）→ `go build` → `go test`（単体＋結合）。
+- 結合テストの dig/delv 用に、runner へ `dnsutils` を apt で導入する。
+- **性能試験（dnsperf）は CI の合否ゲートに含めない**。計測環境が「本PC」であり CI runner の性能は代表性がないため、ローカル/手動で実施する。
+
 ### 性能計測
 
 **`dnsperf`** を用いる。要件の計測条件（UDP、ランダムクエリ、同時並列数30）で qps と drop 率を計測し、drop 率 1% 以下かつ 5000qps 程度の達成を確認する。devcontainer に `dnsperf` を追加する。計測は Linux のみで行う。

@@ -20,7 +20,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 8. [x] **シグナルの扱い** — 完了。結果は [api-design.md](api-design.md#12-シグナルの扱い)。SIGTERM/SIGINTでgraceful shutdown、SIGHUPリロードは対象外。ハンドラはフレームワークが既定で設置（`Config.HandleSignals`、既定true、opt-out可）。
 9. [x] **ソケット処理方針（性能に影響）** — 完了。結果は [api-design.md](api-design.md#13-ソケット処理方針性能に影響)。UDPは`SO_REUSEPORT`が使える環境では複数ソケット（既定ソケット数=GOMAXPROCS）、使えない環境では単一ソケットに自動フォールバック（どちらでも動作、性能試験はLinuxのみ）。TCPはリスナごとacceptループ1本＋接続ごとgoroutine、同時接続数は`MaxTCPConns`セマフォで制限。
 10. [x] **テスト方針** — 完了。結果は [api-design.md](api-design.md#14-テスト方針)。単体はGo標準testingのテーブル駆動、結合はプログラムクライアント＋dig/delv併用（delvでDNSSEC検証）、性能計測はdnsperf。devcontainerに`dnsutils`・`dnsperf`追加が必要。
-11. [ ] **CIの有無・構成** — GitHub Actions 等。
+11. [x] **CIの有無・構成** — 完了。結果は [api-design.md](api-design.md#ci)。GitHub Actions（ubuntu-latest、Go 1.27）でgofmt→go vet→golangci-lint→go build→go test（単体＋結合、dnsutils導入）。性能試験(dnsperf)はCIゲートに含めずローカル/手動。
 
 ---
 
