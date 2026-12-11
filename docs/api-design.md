@@ -1,0 +1,183 @@
+# DFW 公開API設計
+
+DFWの公開APIの形に関する決定事項。要件は [requirements.md](requirements.md)、依存ライブラリの棚卸しは [dnsmsg-audit.md](dnsmsg-audit.md) を参照。
+
+本書は [todo.md](todo.md) の未決定項目「公開APIの形」の決定内容を記録する。シグネチャは方針を示すものであり、実装時に細部（命名・引数順・補助型）を調整しうる。
+
+---
+
+## 1. 応答モデル: ResponseWriter 方式
+
+ハンドラは `ResponseWriter` を受け取り、そこへ応答を書き込む（miekg/dns・net/http と同じ流儀）。
+
+採用理由:
+
+- AXFR の「1要求 → 複数メッセージ順次送信」を、`Reply` の複数回呼び出しで自然に表現できる。
+- 遅延・ドロップ・生バイト応答・応答ごとの正常化抑止といった低レベル制御を、戻り値型に押し込まずに表現できる。
+- Go の主要 DNS ライブラリ（miekg/dns）利用者にとって馴染みのある形。
+
+```go
+type Handler interface {
+    // 応答を書き込まずに非nilのerrを返した場合、フレームワークが既定応答
+    // (SERVFAIL) を送る。既定応答は設定で上書き・無効化できる。
+    ServeDNS(w ResponseWriter, r *Request) error
+}
+
+type HandlerFunc func(w ResponseWriter, r *Request) error
+```
+
+---
+
+## 2. Request: リクエスト情報の受け渡し
+
+```go
+type Request struct {
+    Message    *dnsmsg.Message   // 解析済みクエリ
+    Raw        dnsmsg.WireFormat // 受信した生 wireformat
+    Transport  Transport         // UDP / TCP
+    LocalAddr  netip.AddrPort    // 送信先（受信側）アドレス・ポート
+    RemoteAddr netip.AddrPort    // 送信元アドレス・ポート
+    TSIG       *TSIGResult       // TSIG検証結果・使用鍵（TSIGなしは nil）
+    EDNS       *EDNSInfo         // UDPペイロードサイズ・DOビット・version（EDNSなしは nil）
+}
+
+type Transport int
+
+const (
+    UDP Transport = iota
+    TCP
+)
+```
+
+要件が求める「送信元/先アドレス・ポート、受信WireFormat」を満たす。TSIG/EDNS は解釈済みの補助情報として渡し、利用者は `Message` から直接参照することもできる。
+
+---
+
+## 3. ResponseWriter: 応答の書き込み
+
+```go
+type ResponseWriter interface {
+    // 正常経路。フレームワークが COUNT設定・EDNSサイズ上限/TC切り詰め・
+    // TSIG署名を行い WireFormat に変換して送信する。
+    // AXFR では複数回呼び出すと同一TCP接続上で順次送信する。
+    Reply(m *dnsmsg.Message, opts ...ReplyOption) error
+
+    // 生バイト応答。一切の検証・加工を行わず送信する。
+    // TCPでは先頭2オクテットの長さフィールドも含めて任意指定できる
+    // （長さと実データを不整合にできる）。
+    ReplyRaw(b []byte) error
+
+    // 応答を指定時間遅延させる（次の送信に適用）。
+    Delay(d time.Duration)
+
+    // 応答を返さない（ドロップ）。
+    Drop()
+}
+```
+
+### 正常化抑止（低レベルインターフェース）
+
+フレームワークが通常行う正常化処理を、応答ごとに `ReplyOption` で抑止する。既定ではすべて有効。
+
+```go
+type ReplyOption func(*replyOptions)
+
+func WithoutCountFixup() ReplyOption // セクション長からの COUNT 自動設定を抑止
+func WithoutEDNS() ReplyOption       // EDNS処理・サイズ上限判定・TC切り詰めを抑止
+func WithoutTSIG() ReplyOption       // TSIG署名を抑止
+func WithoutNormalize() ReplyOption  // 上記すべてを抑止（素の Message→WireFormat 変換のみ）
+```
+
+- `Message→WireFormat 変換を利用者自身が実行する`需要は、利用者が `dnsmsg` の変換機能で `[]byte` を組み立て、`ReplyRaw` で送ることで満たす（不正な圧縮ポインタ・長すぎるラベル等）。
+- ヘッダ・フラグ・OPCODE・RCODE・Question の任意操作は、利用者が `dnsmsg.Message` の公開フィールドを設定し `Reply(..., WithoutNormalize())` もしくは `ReplyRaw` で送ることで満たす。
+
+---
+
+## 4. サーバのライフサイクルと Config
+
+```go
+type Server struct { /* 非公開フィールド */ }
+
+func New(cfg Config, h Handler) (*Server, error)
+
+// 待受を開始する（非ブロッキング）。各Listenerの起動に失敗したらエラー。
+func (s *Server) Start() error
+
+// graceful shutdown。ログ・クエリ/リプライログのフラッシュを確実に行う。
+// TCP接続（AXFR含む）は切断してよい。ctx 期限で打ち切る。
+func (s *Server) Shutdown(ctx context.Context) error
+```
+
+- シグナル（SIGTERM/SIGINT 等）・systemctl stop による停止の配線は項目8で詳細化する。本APIは停止関数（`Shutdown`）を提供する。
+- daemon化は提供しない。
+
+### Config
+
+```go
+type Config struct {
+    // 未指定なら 0.0.0.0:53, [::]:53 の UDP+TCP
+    Listeners []ListenConfig
+
+    // TCP接続管理
+    MaxTCPConns    int           // 既定 20
+    TCPIdleTimeout time.Duration // 既定 1s
+
+    // EDNS
+    DefaultEDNSUDPSize uint16 // 既定 1232
+
+    // 鍵・アクセス制御
+    TSIGKeys   TSIGKeyStore
+    DNSSECKeys DNSSECKeyStore
+    AXFRACL    AXFRPolicy // 未指定はデフォルト拒否
+
+    // 既定応答の上書き・無効化
+    DefaultResponses DefaultResponseConfig
+
+    // 運用
+    Logger  *Logger       // 出力先: stdout/stderr/syslog
+    Metrics MetricsConfig // Prometheus・定期ログ出力・Namespace(既定 dfw)
+}
+
+type ListenConfig struct {
+    Transport Transport
+    AddrPort  netip.AddrPort
+}
+```
+
+- `TSIGKeyStore` / `DNSSECKeyStore` / `AXFRPolicy` / `Logger` / `MetricsConfig` の詳細は、対応する未決定項目（TSIG詳細・DNSSEC詳細・ログ・統計）の決定時に確定する。
+- 設定はプログラム内指定のみ。設定ファイルは対象外。
+
+---
+
+## 5. NOTIFY 送信
+
+クエリ応答とは独立した送信APIとして提供する（利用者が明示的に実行）。
+
+```go
+// セカンダリへ NOTIFY を送信する。
+// cb が nil ならリプライ待ち受けを行わない。
+// タイムアウト時も cb を呼び、リプライ受信と区別できる。
+func (s *Server) SendNotify(
+    dst netip.AddrPort,
+    transport Transport,     // UDP / TCP を利用者が指定
+    msg *dnsmsg.Message,     // 利用者が作成
+    timeout time.Duration,
+    cb NotifyCallback,
+) error
+
+type NotifyCallback func(reply *dnsmsg.Message, err error) // err=timeout等
+```
+
+送受信は DFW 自前のトランスポート実装で行う（dnsmsg の送信機能 `SendQuery`/`Exchange`/`SendQueryWithTimeout` は使わない）。dnsmsg はメッセージの解析・組み立て・シリアライズにのみ用いる。OPCODE=NOTIFY の数値設定なども DFW 側で行う。
+
+---
+
+## 6. トランスポートの実装方針
+
+UDP/TCP の待受・送受信（クエリ応答・AXFR・NOTIFY のいずれも）は **DFW が自前で実装する**。dnsmsg のクライアント送信機能（`SendQuery`/`Exchange`/`SendQueryWithTimeout` 等）は使用しない。dnsmsg は以下に限って利用する:
+
+- DNSメッセージの解析（`ParseWireFormat`）・組み立て（`Message` 操作）・シリアライズ（`WriteWireFormat`）
+- EDNS0・TSIG・DNSSEC のメッセージ処理
+- JSON/base64 変換（クエリ/リプライログ用）
+
+ソケット処理の具体方針（単一ソケット／SO_REUSEPORT、accept ループ構成など性能に関わる部分）は未決定項目「ソケット処理方針」で確定する。
