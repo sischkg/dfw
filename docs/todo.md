@@ -12,7 +12,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 
 1. [x] **dnsmsg の提供機能の棚卸し** — 完了。結果は [dnsmsg-audit.md](dnsmsg-audit.md)。dnsmsgがDNSプロトコル処理（解析・組み立て・EDNS0・TSIG・DNSSEC・NSEC/NSEC3・ゾーン署名・異常変異）の大部分を提供し、DFWはネットワーク層・運用層・正常応答の補助処理を担うと判明。
 2. [x] **公開APIの形** — 完了。結果は [api-design.md](api-design.md)。`ResponseWriter`方式を採用（`ServeDNS(w ResponseWriter, r *Request) error`）。応答は`Reply`（正常経路、AXFRは複数回）/`ReplyRaw`（生バイト）/`Delay`/`Drop`、正常化抑止は`ReplyOption`で表現。ライフサイクルは`New`/`Start`/`Shutdown(ctx)`、Config構造体に各種パラメータを集約。
-3. [ ] **モジュール・パッケージ構成** — Goモジュールパス（例: github.com/sischkg/dfw）、go.modの最小Goバージョン、公開パッケージの分割方針。
+3. [x] **モジュール・パッケージ構成** — 完了。結果は [api-design.md](api-design.md#7-モジュールパッケージ構成)。モジュールパス`github.com/sischkg/dfw`、go.mod最小Goバージョン`1.27`、ルート単一公開パッケージ`dfw`＋実装詳細を`internal/`に隠す構成。
 4. [ ] **DNSSEC詳細** — 対応アルゴリズム、読み込むファイル（.key/.private）、オンライン署名のRRSIG有効期間の既定値、NSEC3パラメータ（ハッシュ・反復回数・salt）の指定方法。
 5. [ ] **TSIG詳細** — 対応アルゴリズム、fudgeの既定値。
 6. [ ] **ログの実装方針** — ライブラリ（log/slog 等）、ログレベル、syslogファシリティ。

@@ -181,3 +181,28 @@ UDP/TCP の待受・送受信（クエリ応答・AXFR・NOTIFY のいずれも�
 - JSON/base64 変換（クエリ/リプライログ用）
 
 ソケット処理の具体方針（単一ソケット／SO_REUSEPORT、accept ループ構成など性能に関わる部分）は未決定項目「ソケット処理方針」で確定する。
+
+---
+
+## 7. モジュール・パッケージ構成
+
+- **モジュールパス**: `github.com/sischkg/dfw`
+- **go.mod の最小Goバージョン**: `1.27`（要件の開発・テスト環境 Go 1.27.5 に合わせる。テストは Linux / この環境のみで行う）
+- **公開パッケージの分割方針**: ルート単一公開パッケージ `dfw` に公開APIを集約し、実装詳細は `internal/` に隠す（net/http 流）。
+
+```
+github.com/sischkg/dfw          ← 公開パッケージ dfw
+                                   Server, Config, Handler, HandlerFunc,
+                                   ResponseWriter, Request, Transport,
+                                   ReplyOption, TSIGKeyStore, DNSSECKeyStore,
+                                   AXFRPolicy, Logger, MetricsConfig, NotifyCallback ...
+  internal/transport/           ← UDP/TCP 自前実装（Listen・接続管理・並行処理）
+  internal/...                  ← COUNT算出・TC切り詰め・鍵ストア内部・統計 等
+  examples/loadbalancer/        ← サンプル（DNSロードバランス用サーバ）
+  examples/resolver-test/       ← サンプル（フルリゾルバ動作確認用サーバ）
+  skeleton/                     ← スケルトン（雛形）
+```
+
+- 利用者の import は原則 `dfw` 一つで済む。
+- `internal/` 配下は外部 import 不可（Go の internal 規則）で、実装の自由度を保つ。
+- `examples/` 配下のディレクトリ名・構成は提供物の作成時に確定する。
