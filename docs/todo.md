@@ -13,7 +13,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 1. [x] **dnsmsg の提供機能の棚卸し** — 完了。結果は [dnsmsg-audit.md](dnsmsg-audit.md)。dnsmsgがDNSプロトコル処理（解析・組み立て・EDNS0・TSIG・DNSSEC・NSEC/NSEC3・ゾーン署名・異常変異）の大部分を提供し、DFWはネットワーク層・運用層・正常応答の補助処理を担うと判明。
 2. [x] **公開APIの形** — 完了。結果は [api-design.md](api-design.md)。`ResponseWriter`方式を採用（`ServeDNS(w ResponseWriter, r *Request) error`）。応答は`Reply`（正常経路、AXFRは複数回）/`ReplyRaw`（生バイト）/`Delay`/`Drop`、正常化抑止は`ReplyOption`で表現。ライフサイクルは`New`/`Start`/`Shutdown(ctx)`、Config構造体に各種パラメータを集約。
 3. [x] **モジュール・パッケージ構成** — 完了。結果は [api-design.md](api-design.md#7-モジュールパッケージ構成)。モジュールパス`github.com/sischkg/dfw`、go.mod最小Goバージョン`1.27`、ルート単一公開パッケージ`dfw`＋実装詳細を`internal/`に隠す構成。
-4. [ ] **DNSSEC詳細** — 対応アルゴリズム、読み込むファイル（.key/.private）、オンライン署名のRRSIG有効期間の既定値、NSEC3パラメータ（ハッシュ・反復回数・salt）の指定方法。
+4. [x] **DNSSEC詳細** — 完了。結果は [api-design.md](api-design.md#8-dnssec-詳細)。対応アルゴリズムはdnsmsg全セット(5,7,8,10,13,14,15)、鍵は`dnssec-keygen`の.key/.private（KSK/ZSK/CSK複数、`DNSSECKeyStore`で集合管理）、RRSIG有効期間の既定はinception=now-1h/expiration=now+30d（上書き可）、NSEC3は`NSEC3Params`構造体で指定・既定はRFC 9276（iterations=0/salt=空/OptOut=false）。
 5. [ ] **TSIG詳細** — 対応アルゴリズム、fudgeの既定値。
 6. [ ] **ログの実装方針** — ライブラリ（log/slog 等）、ログレベル、syslogファシリティ。
 7. [ ] **統計/Prometheusの実装方針** — クライアントライブラリ（prometheus/client_golang 等）、未知QTYPEのラベル表現。

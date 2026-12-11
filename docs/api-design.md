@@ -206,3 +206,54 @@ github.com/sischkg/dfw          ← 公開パッケージ dfw
 - 利用者の import は原則 `dfw` 一つで済む。
 - `internal/` 配下は外部 import 不可（Go の internal 規則）で、実装の自由度を保つ。
 - `examples/` 配下のディレクトリ名・構成は提供物の作成時に確定する。
+
+---
+
+## 8. DNSSEC 詳細
+
+### 対応アルゴリズム
+
+dnsmsg の `SupportedDNSSECAlgorithms()` と同じ全セットを採用する:
+**5 (RSASHA1), 7 (RSASHA1-NSEC3-SHA1), 8 (RSASHA256), 10 (RSASHA512), 13 (ECDSAP256SHA256), 14 (ECDSAP384SHA384), 15 (ED25519)**。
+
+- 非推奨の RSASHA1 系(5,7)も含める。フルリゾルバの異常動作検証という用途上、古いアルゴリズムへの応答生成も価値があるため。
+- ED448 (16) は dnsmsg が非対応のため対象外。
+
+### 鍵の読み込み
+
+- `dnssec-keygen` が生成する `.key`/`.private` を読み込む。
+- dnsmsg の `ReadDNSSECKeyPair(baseName)`（basename指定）/ `ReadDNSSECKeyFiles(keyFile, privateFile)`（個別指定）を利用。
+- KSK(flags 257)/ZSK(flags 256)/CSK を区別して複数読み込める。集合管理は DFW の `DNSSECKeyStore` が担う。
+
+```go
+type DNSSECKeyStore interface {
+    // basename（例 "Kexample.com.+013+12345"）で .key/.private の対を読み込む
+    AddKeyPair(baseName string) error
+    // ファイルを個別指定
+    AddKeyFiles(keyFile, privateFile string) error
+    // 用途別の鍵取得（署名配線に使用）
+    Keys() []*dnsmsg.DNSSECKey
+}
+```
+
+### オンライン署名の RRSIG 有効期間（既定値）
+
+- 既定: **inception = now − 1h**（時計ずれ考慮）、**expiration = now + 30d**（BIND 的な現実的値）。
+- dnsmsg の `DNSSECSignOptions`（Inception=0→現在時刻、Expiration=0→無期限）をそのまま使わず、DFW が上記の既定を明示的に設定する。
+- 署名呼び出しごとに利用者が上書きできる（異常応答テスト用に期限切れ・未来開始も指定可能）。
+
+### NSEC3 パラメータの指定方法
+
+構造体で指定し、既定は RFC 9276 の推奨値とする。
+
+```go
+type NSEC3Params struct {
+    Hash       uint8  // 1 = SHA-1（現状唯一の定義値）。既定 1
+    Iterations uint16 // 既定 0（RFC 9276）
+    Salt       []byte // 既定 空（RFC 9276）
+    OptOut     bool   // 既定 false
+}
+```
+
+- NSEC3 応答・ゾーン NSEC3 署名は dnsmsg の `RecordNSEC3` / `RecordNSEC3PARAM` / `Zone.SignNSEC3` を用いて生成する。
+- 異常応答テスト用に、誤った iterations/salt/ハッシュや不整合チェーンを利用者が指定・構成できる。
