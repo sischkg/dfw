@@ -309,3 +309,44 @@ const (
 - 出力先は要件どおり stdout / stderr / syslog のいずれか。
 - syslog は `log/syslog` を用い、ファシリティの既定は **`LOG_DAEMON`**（デーモン向けの一般的ファシリティ）。利用者が変更可能。
 - クエリ/リプライログ（JSON/base64）は本ログとは別経路で出力する（詳細は該当項目で確定）。
+
+---
+
+## 11. 統計 / Prometheus の実装方針
+
+### クライアントライブラリ
+
+**`prometheus/client_golang`** を採用する。カスタムレジストリを用い、要件の命名規約（プレフィックス既定 `dfw`、counter は `_total`、単位は基本単位、QTYPE/RCODE/transport はラベルで区別）に沿ってメトリクスを自前定義する。5000qps 程度ならオーバーヘッドは許容範囲と判断。
+
+### 未知QTYPE / RCODE のラベル表現
+
+ラベルのカーディナリティを有界化するため、**既知の値はニーモニック、未知の値は単一バケットに丸める**。
+
+- QTYPE: 既知は `qtype="A"` 等、未知は `qtype="UNKNOWN"`。
+- RCODE: 既知は `rcode="NOERROR"` 等、未知は `rcode="UNKNOWN"`。
+
+性能計測ではランダムなクエリ内容（ランダム QTYPE 等）が送られうるため、未知値を丸めないとラベルのカーディナリティが爆発し Prometheus のアンチパターンになる。これを回避する。
+
+### 公開メトリクス（要件の統計項目のマッピング）
+
+命名規約に従い、論理項目をラベルで集約する。主なもの:
+
+- `dfw_queries_total{transport,qtype}` / `dfw_replies_total{transport,rcode}`
+- `dfw_tcp_connections`（gauge, 現在値）/ `dfw_tcp_connections_peak`（gauge, ピーク値。利用者がリセット可、定期出力時の自動リセットはオプション）
+- `dfw_zone_transfers_total`
+- `dfw_edns_queries_total` / `dfw_tsig_queries_total` / `dfw_do_queries_total`
+- `dfw_dnssec_signs_total`（署名機能の呼び出し回数）
+- `dfw_query_size_bytes_total` / `dfw_reply_size_bytes_total`
+
+### 公開設定
+
+```go
+type MetricsConfig struct {
+    Enabled     bool
+    Listeners   []netip.AddrPort // 既定 127.0.0.1:9153, [::1]:9153
+    AllowFrom   []netip.Prefix   // 接続元IP制限。未指定は 127.0.0.1, ::1
+    Namespace   string           // メトリクス名プレフィックス。既定 dfw
+    LogInterval time.Duration    // 定期ログ出力間隔。既定 1分
+    ResetPeakOnLog bool          // 定期出力時にピーク値を自動リセット。既定 false
+}
+```
