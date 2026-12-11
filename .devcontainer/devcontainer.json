@@ -1,0 +1,17 @@
+{
+  "name": "dfw",
+  "image": "mcr.microsoft.com/devcontainers/go:1.27-bookworm",
+  "features": {},
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go"
+      ],
+      "settings": {
+        "go.toolsManagement.autoUpdate": true
+      }
+    }
+  },
+  "postCreateCommand": "go version",
+  "remoteUser": "vscode"
+}
