@@ -31,7 +31,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 
 ### 基盤
 
-1. [ ] プロジェクト初期化（go.mod、パッケージ雛形）
+1. [x] プロジェクト初期化（go.mod、パッケージ雛形）— `go.mod`(module github.com/sischkg/dfw, go 1.27)、ルートパッケージ`dfw`の`doc.go`、MIT `LICENSE`を作成。build/vet/gofmtクリーン。
 2. [ ] Config構造体とサーバのライフサイクル（起動・停止）
 3. [ ] UDP/TCPのListen（複数アドレス・ポート、既定 0.0.0.0:53, [::]:53）
 4. [ ] 停止処理（停止関数・systemctl stop・シグナル、graceful shutdown でのログフラッシュ）
