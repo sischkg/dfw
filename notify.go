@@ -51,15 +51,15 @@ func (s *Server) sendNotifyUDP(dst netip.AddrPort, wire []byte, timeout time.Dur
 		return fmt.Errorf("dfw: NOTIFY dial udp %s: %w", dst, err)
 	}
 	if _, err := conn.Write(wire); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return fmt.Errorf("dfw: NOTIFY write udp %s: %w", dst, err)
 	}
 	if cb == nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil
 	}
 	s.wg.Go(func() {
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		if timeout > 0 {
 			_ = conn.SetReadDeadline(time.Now().Add(timeout))
 		}
@@ -88,15 +88,15 @@ func (s *Server) sendNotifyTCP(dst netip.AddrPort, wire []byte, timeout time.Dur
 	framed[1] = byte(len(wire))
 	copy(framed[2:], wire)
 	if _, err := conn.Write(framed); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return fmt.Errorf("dfw: NOTIFY write tcp %s: %w", dst, err)
 	}
 	if cb == nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil
 	}
 	s.wg.Go(func() {
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		reply, err := readTCPMessage(conn, timeout)
 		if err != nil {
 			cb(nil, err)

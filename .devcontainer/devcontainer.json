@@ -18,6 +18,6 @@
       }
     }
   },
-  "postCreateCommand": "npm install -g @anthropic-ai/claude-code && go version && claude --version",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y dnsutils dnsperf && npm install -g @anthropic-ai/claude-code && go version && claude --version",
   "remoteUser": "vscode"
 }

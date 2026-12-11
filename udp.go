@@ -59,7 +59,7 @@ func listenUDP(addr string, reuse bool) (*net.UDPConn, error) {
 	}
 	conn, ok := pc.(*net.UDPConn)
 	if !ok {
-		pc.Close()
+		_ = pc.Close()
 		return nil, fmt.Errorf("listener is not a UDP connection")
 	}
 	return conn, nil

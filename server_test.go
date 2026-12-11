@@ -130,9 +130,9 @@ func TestDropAndDelay(t *testing.T) {
 	raw := buildQuery(t, 9, "example.com.", dnsmsg.TYPE_A, false)
 
 	conn := dialUDP(t, udp)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	writeAll(t, conn, raw)
-	conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 	buf := make([]byte, 512)
 	if _, err := conn.Read(buf); err == nil {
 		t.Error("expected no response for Drop()")
@@ -147,10 +147,10 @@ func TestReplyRawTCPLength(t *testing.T) {
 	})
 	_, _, tcp := testServer(t, Config{}, h)
 	conn := dialTCP(t, tcp)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	raw := buildQuery(t, 1, "example.com.", dnsmsg.TYPE_A, false)
 	writeFramed(t, conn, raw)
-	conn.SetReadDeadline(time.Now().Add(time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 	var lb [2]byte
 	readFull(t, conn, lb[:])
 	if lb[0] != 0x03 || lb[1] != 0xE7 { // 999

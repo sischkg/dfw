@@ -25,7 +25,7 @@ func (s *Server) startTCP(lc ListenConfig) error {
 	}
 	tln, ok := ln.(*net.TCPListener)
 	if !ok {
-		ln.Close()
+		_ = ln.Close()
 		return fmt.Errorf("dfw: listener is not a TCP listener")
 	}
 	s.addCloser(tln)
@@ -59,7 +59,7 @@ func (s *Server) acceptTCP(ln *net.TCPListener) {
 
 func (s *Server) handleTCPConn(conn *net.TCPConn) {
 	defer func() { <-s.tcpSem }()
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	s.stats.connOpened()
 	defer s.stats.connClosed()

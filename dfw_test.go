@@ -62,7 +62,7 @@ func queryUDP(t *testing.T, addr netip.AddrPort, raw []byte) []byte {
 	if err != nil {
 		t.Fatalf("dial udp: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	if _, err := conn.Write(raw); err != nil {
 		t.Fatalf("write udp: %v", err)
@@ -83,7 +83,7 @@ func queryTCP(t *testing.T, addr netip.AddrPort, raw []byte) [][]byte {
 	if err != nil {
 		t.Fatalf("dial tcp: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	framed := make([]byte, 2+len(raw))
 	binary.BigEndian.PutUint16(framed[:2], uint16(len(raw)))

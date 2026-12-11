@@ -31,6 +31,7 @@ type Server struct {
 	bound        []ListenConfig
 	started      bool
 	stopPeriodic chan struct{}
+	doneCh       chan struct{}
 	shutdownOnce sync.Once
 	wg           sync.WaitGroup
 }
@@ -58,6 +59,7 @@ func New(cfg Config, handler Handler) (*Server, error) {
 		qlog:         newQueryLogger(cfg.QueryLog),
 		tcpSem:       make(chan struct{}, cfg.MaxTCPConns),
 		stopPeriodic: make(chan struct{}),
+		doneCh:       make(chan struct{}),
 	}
 	return s, nil
 }
@@ -142,8 +144,27 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		err = ctx.Err()
 	}
 	s.flushQueryLog()
+	s.shutdownDone()
 	return err
 }
+
+func (s *Server) shutdownDone() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.doneCh:
+	default:
+		close(s.doneCh)
+	}
+}
+
+// Done returns a channel closed when the server has fully shut down. It lets a
+// program that relies on the framework's own signal handling block until the
+// server stops:
+//
+//	srv.Start()
+//	<-srv.Done()
+func (s *Server) Done() <-chan struct{} { return s.doneCh }
 
 func (s *Server) closeAllLocked() {
 	for _, c := range s.closers {

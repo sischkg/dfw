@@ -80,6 +80,6 @@ func (q *queryLogger) write(raw []byte, msg *dnsmsg.Message) {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.cfg.Writer.Write(line)
-	q.cfg.Writer.Write([]byte{'\n'})
+	_, _ = q.cfg.Writer.Write(line)
+	_, _ = q.cfg.Writer.Write([]byte{'\n'})
 }

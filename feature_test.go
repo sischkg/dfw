@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,10 +48,10 @@ func TestTSIGVerifyAndSign(t *testing.T) {
 	store := NewTSIGKeyStore()
 	store.Add(key)
 
-	var sawVerified bool
+	var sawVerified atomic.Bool
 	h := HandlerFunc(func(w ResponseWriter, r *Request) error {
 		if r.TSIG != nil && r.TSIG.Verified {
-			sawVerified = true
+			sawVerified.Store(true)
 		}
 		return answerA([4]byte{192, 0, 2, 1})(w, r)
 	})
@@ -58,7 +59,7 @@ func TestTSIGVerifyAndSign(t *testing.T) {
 
 	raw, reqMAC := signedQuery(t, key, 0x4242, "example.com.")
 	respWire := queryUDP(t, udp, raw)
-	if !sawVerified {
+	if !sawVerified.Load() {
 		t.Error("handler did not see a verified TSIG request")
 	}
 	// The response must carry a valid TSIG that verifies against the request MAC.
@@ -183,7 +184,7 @@ func TestSendNotify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pc.Close()
+	defer func() { _ = pc.Close() }()
 	go func() {
 		buf := make([]byte, 65535)
 		n, from, err := pc.ReadFromUDPAddrPort(buf)

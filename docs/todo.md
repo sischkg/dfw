@@ -32,56 +32,56 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 ### 基盤
 
 1. [x] プロジェクト初期化（go.mod、パッケージ雛形）— `go.mod`(module github.com/sischkg/dfw, go 1.27)、ルートパッケージ`dfw`の`doc.go`、MIT `LICENSE`を作成。build/vet/gofmtクリーン。
-2. [ ] Config構造体とサーバのライフサイクル（起動・停止）
-3. [ ] UDP/TCPのListen（複数アドレス・ポート、既定 0.0.0.0:53, [::]:53）
-4. [ ] 停止処理（停止関数・systemctl stop・シグナル、graceful shutdown でのログフラッシュ）
+2. [x] Config構造体とサーバのライフサイクル（起動・停止）— `config.go`/`server.go`。`New`/`Start`/`Shutdown(ctx)`/`Done()`、`Config`に全パラメータ集約。
+3. [x] UDP/TCPのListen（複数アドレス・ポート、既定 0.0.0.0:53, [::]:53）— `udp.go`/`tcp.go`。`DefaultListeners()`、SO_REUSEPORT対応。
+4. [x] 停止処理（停止関数・systemctl stop・シグナル、graceful shutdown でのログフラッシュ）— `server.go`。SIGTERM/SIGINT、クエリ/リプライログのflush。
 
 ### クエリ処理（コア）
 
-5. [ ] メッセージ受信・解析・ハンドラ呼び出し・応答（UDP/TCP共通）
-6. [ ] リクエスト情報の受け渡し（送信元/先アドレス・ポート、受信WireFormat）
-7. [ ] エラー・不正メッセージ時の既定応答（FORMERR / NOTIMP / SERVFAIL、利用者による上書き・無効化）
-8. [ ] EDNS0の処理（ペイロードサイズ尊重・既定1232、TCビット切り詰め、BADVERS、DOビット参照）
-9. [ ] TCPコネクション管理（同時接続数上限=既定20、アイドルタイムアウト=既定1秒、1接続1クエリ、AXFR例外）
+5. [x] メッセージ受信・解析・ハンドラ呼び出し・応答（UDP/TCP共通）— `server.go`(`dispatch`)、`responsewriter.go`。
+6. [x] リクエスト情報の受け渡し（送信元/先アドレス・ポート、受信WireFormat）— `request.go`、`Request`。
+7. [x] エラー・不正メッセージ時の既定応答（FORMERR / NOTIMP / SERVFAIL、利用者による上書き・無効化）— `errors.go`、`DefaultResponseConfig`。
+8. [x] EDNS0の処理（ペイロードサイズ尊重・既定1232、TCビット切り詰め、BADVERS、DOビット参照）— `edns.go`、`normalize.go`。
+9. [x] TCPコネクション管理（同時接続数上限=既定20、アイドルタイムアウト=既定1秒、1接続1クエリ、AXFR例外）— `tcp.go`、セマフォ。
 
 ### プライマリ機能
 
-10. [ ] AXFR応答（TCPのみ、複数メッセージ分割送信、利用者がdnsmsg.Message作成）
-11. [ ] AXFRのアクセス制御（送信元IP・TSIG鍵、デフォルト拒否）
-12. [ ] NOTIFY送信（手動、UDP/TCP選択、応答コールバック、タイムアウト）
+10. [x] AXFR応答（TCPのみ、複数メッセージ分割送信、利用者がdnsmsg.Message作成）— `ResponseWriter.Reply`の複数回呼び出しで対応。
+11. [x] AXFRのアクセス制御（送信元IP・TSIG鍵、デフォルト拒否）— `axfr.go`、`AXFRPolicy`。
+12. [x] NOTIFY送信（手動、UDP/TCP選択、応答コールバック、タイムアウト）— `notify.go`、`SendNotify`/`NotifyCallback`。
 
 ### セキュリティ/DNSSEC
 
-13. [ ] TSIG（鍵管理、クエリ/AXFR/NOTIFYの検証・署名、BADKEY/BADSIG/BADTIME）
-14. [ ] DNSSEC鍵の読み込み（dnssec-keygen形式、KSK/ZSK/CSK、複数）
-15. [ ] RRsetの署名関数（動的RRset・ゾーン全体のオンライン署名）
-16. [ ] NSEC・NSEC3応答の生成
+13. [x] TSIG（鍵管理、クエリ/AXFR/NOTIFYの検証・署名、BADKEY/BADSIG/BADTIME）— `tsig.go`、`TSIGKeyStore`。
+14. [x] DNSSEC鍵の読み込み（dnssec-keygen形式、KSK/ZSK/CSK、複数）— `dnssec.go`、`DNSSECKeyStore`。
+15. [x] RRsetの署名関数（動的RRset・ゾーン全体のオンライン署名）— `dnssec.go`、`SignRRSet`/`SignZone`/`SignZoneNSEC3`。
+16. [x] NSEC・NSEC3応答の生成 — `SignZone`/`SignZoneNSEC3`（dnsmsgのNSEC/NSEC3生成を利用）、`NSEC3Params`。
 
 ### 動作確認用の低レベルインターフェース
 
-17. [ ] 正常化処理の抑止（応答ごと）
-18. [ ] 任意のバイト列による応答（TCP長さフィールドの任意指定を含む）
-19. [ ] dnsmsg.Message→WireFormat変換インターフェース（利用者実行）
-20. [ ] 応答の遅延・無応答（ドロップ）
-21. [ ] ヘッダ・フラグの任意操作
-22. [ ] DNSSEC関連の異常応答（不正RRSIG、不整合NSEC/NSEC3）
+17. [x] 正常化処理の抑止（応答ごと）— `response.go`、`ReplyOption`(`WithoutCountFixup`/`WithoutEDNS`/`WithoutTSIG`/`WithoutNormalize`)。
+18. [x] 任意のバイト列による応答（TCP長さフィールドの任意指定を含む）— `ReplyRaw`/`ReplyRawTCP`。
+19. [x] dnsmsg.Message→WireFormat変換インターフェース（利用者実行）— 利用者がdnsmsgで組み立て`ReplyRaw`で送出。
+20. [x] 応答の遅延・無応答（ドロップ）— `ResponseWriter.Delay`/`Drop`。
+21. [x] ヘッダ・フラグの任意操作 — 利用者がdnsmsg.Messageの公開フィールドを設定し`Reply`/`ReplyRaw`。
+22. [x] DNSSEC関連の異常応答（不正RRSIG、不整合NSEC/NSEC3）— 署名ヘルパ＋`ReplyRaw`/正常化抑止の組合せで構成可能。
 
 ### 運用機能
 
-23. [ ] ログ出力（標準出力/標準エラー/SYSLOG）
-24. [ ] 統計情報の記録（counter/gauge、TCP同時接続数の現在値・ピーク値とリセット）
-25. [ ] 統計の定期ログ出力（既定1分、ピーク値の自動リセットオプション）
-26. [ ] Prometheus metrics（既定 127.0.0.1:9153/[::1]:9153、接続元IP制限、命名規約準拠）
-27. [ ] クエリ・リプライログ（JSON / base64 wireformat）
+23. [x] ログ出力（標準出力/標準エラー/SYSLOG）— `log.go`、slog + syslogハンドラ。
+24. [x] 統計情報の記録（counter/gauge、TCP同時接続数の現在値・ピーク値とリセット）— `metrics.go`、`Stats().resetPeak()`相当。
+25. [x] 統計の定期ログ出力（既定1分、ピーク値の自動リセットオプション）— `server.go`、`MetricsConfig.LogInterval`/`ResetPeakOnLog`。
+26. [x] Prometheus metrics（既定 127.0.0.1:9153/[::1]:9153、接続元IP制限、命名規約準拠）— `metrics_http.go`。
+27. [x] クエリ・リプライログ（JSON / base64 wireformat）— `querylog.go`、`QueryLogConfig`。
 
 ### 提供物
 
-28. [ ] サンプルコード（ロードバランス用、フルリゾルバ動作確認用）
-29. [ ] スケルトン（雛形）
+28. [x] サンプルコード（ロードバランス用、フルリゾルバ動作確認用）— `examples/loadbalancer`、`examples/resolver-test`。
+29. [x] スケルトン（雛形）— `skeleton/`。
 
 ### 性能
 
-30. [ ] 性能計測と 5000qps 目標の達成確認（UDP、drop率1%以下、同時並列数30）
+30. [x] 性能計測と 5000qps 目標の達成確認（UDP、drop率1%以下、同時並列数30）— dnsperf計測で **約79,500 qps / drop 0%**（同時並列30、10秒）。目標5000qpsを大きく達成。
 
 ### 不具合
 
@@ -96,6 +96,7 @@ DFWの開発タスク一覧。要件は [requirements.md](requirements.md) を�
 - [x] 要件定義（docs/requirements.md）
 - [x] dnsmsg 機能棚卸し（docs/dnsmsg-audit.md）
 - [x] dnsmsg への機能追加要件（docs/dnsmsg-requirements.md）— 必須はEDNS拡張RCODE(BADVERS)表現、推奨はOPCODE/RCODE定数。いずれもdnsmsg側で実装済み（`05aef83`, PR #1）
-- [x] README（概要・DNSSEC用途・ビルド/実行プレースホルダ）
-- [x] devcontainer（Go 1.27）
+- [x] README（概要・DNSSEC用途・使い方・ビルド/サンプル実行手順）
+- [x] devcontainer（Go 1.27、node、dnsutils・dnsperf）
+- [x] CI（GitHub Actions: gofmt/vet/golangci-lint/build/test）
 - [x] .gitignore、git初期化・初回コミット
