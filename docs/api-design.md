@@ -350,3 +350,29 @@ type MetricsConfig struct {
     ResetPeakOnLog bool          // 定期出力時にピーク値を自動リセット。既定 false
 }
 ```
+
+---
+
+## 12. シグナルの扱い
+
+### 対応シグナル
+
+- **SIGTERM**（systemctl stop が送る）と **SIGINT**（Ctrl-C）を捕捉し、graceful shutdown（§4 `Shutdown`）を起動する。
+- **SIGHUP によるリロードは対象外**とする。設定はプログラム内指定・設定ファイルは対象外（要件）であり、リロードの対象が明確でないため。将来の設定ファイル化の際に再検討する。
+
+### ハンドラの設置
+
+- フレームワークが既定で SIGTERM/SIGINT のハンドラを設置し、受信時に自動で graceful shutdown を行う。
+- Config で opt-out でき、その場合は利用者が自前でシグナルを受けて `Shutdown(ctx)` を呼ぶ。
+
+```go
+type Config struct {
+    // ... 既出のフィールド ...
+
+    // 既定 true。true なら DFW が SIGTERM/SIGINT を捕捉して自動 Shutdown。
+    // false なら利用者が自前でシグナルを処理する。
+    HandleSignals bool
+}
+```
+
+- graceful shutdown の内容は §4 のとおり（ログ・クエリ/リプライログのフラッシュを確実に行い、TCP接続は切断してよい）。
