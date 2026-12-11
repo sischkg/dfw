@@ -83,6 +83,11 @@ func (s *DNSSECKeyStore) AddKeyFiles(keyFile, privateFile string) (*dnsmsg.DNSSE
 	return key, nil
 }
 
+// AddKey stores a DNSSEC key that was constructed in memory rather than read
+// from files (for example a key generated at runtime). The key must carry the
+// private material its algorithm needs for signing.
+func (s *DNSSECKeyStore) AddKey(key *dnsmsg.DNSSECKey) { s.add(key) }
+
 func (s *DNSSECKeyStore) add(key *dnsmsg.DNSSECKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

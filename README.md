@@ -85,6 +85,10 @@ go test ./...
 
 - `examples/loadbalancer/` — ラウンドロビンのDNSロードバランサ（gdnsd的）。
 - `examples/resolver-test/` — 意図的に異常な応答（drop・遅延・切り詰め・不正バイト列など）を返し、フルリゾルバの挙動を検証するサーバ。
+- `examples/bigreply/` — TCP上限(65535B)近傍の大きな応答を返すサーバ。フルリゾルバの大応答処理の検証用。`loadtest` サブコマンドでスループットも計測できる（dnsperfは約16KBまでしか測れないため）。
+- `examples/dnssec-nsec/` — DNSSEC署名済みゾーン（NSEC）。起動時にEd25519鍵を生成し、ゾーンを署名してRRSIG付きで応答する。
+- `examples/dnssec-nsec3/` — DNSSEC署名済みゾーン（NSEC3）。NSEC3PARAMも公開する。
+- `examples/multizone/` — 複数ゾーンを1サーバで提供（親 example.com・同居する子 sub.example.com・無関係な example.net の3ゾーン）。最長一致によるゾーン選択と委譲（referral）を実演。
 - `skeleton/` — ハンドラだけ書けば動く雛形。
 
 ```sh
@@ -94,6 +98,20 @@ dig @127.0.0.1 -p 8053 www.example.com A
 go run ./examples/resolver-test -listen 127.0.0.1:8053
 dig @127.0.0.1 -p 8053 drop.example.com A    # 無応答
 dig @127.0.0.1 -p 8053 truncate.example.com A # TCビット
+
+go run ./examples/bigreply -listen 127.0.0.1:8053 -size 64000
+dig @127.0.0.1 -p 8053 +tcp big.example.com A  # 約64KB・全件・TCビットなし
+go run ./examples/bigreply/loadtest -server 127.0.0.1:8053 -c 30 -d 10s
+
+go run ./examples/dnssec-nsec -listen 127.0.0.1:8053
+dig @127.0.0.1 -p 8053 +dnssec www.example.com A  # A + RRSIG
+
+go run ./examples/dnssec-nsec3 -listen 127.0.0.1:8053
+dig @127.0.0.1 -p 8053 +dnssec example.com NSEC3PARAM
+
+go run ./examples/multizone -listen 127.0.0.1:8053
+dig @127.0.0.1 -p 8053 a.sub.example.com A        # 子ゾーンが権威応答
+dig @127.0.0.1 -p 8053 host.deleg.example.com A   # 委譲（referral）
 
 go run ./skeleton -listen 127.0.0.1:8053
 ```
@@ -106,6 +124,7 @@ go run ./skeleton -listen 127.0.0.1:8053
 ## ドキュメント
 
 * [要件定義](docs/requirements.md)
+* [性能評価結果](docs/performance.md)
 * [TODO](docs/todo.md)
 
 ## ライセンス
