@@ -17,8 +17,11 @@ type responseWriter struct {
 	local     netip.AddrPort
 	remote    netip.AddrPort
 
-	// udpConn is set for UDP; replies are datagrams to remote.
-	udpConn *net.UDPConn
+	// udpSock is set for UDP; replies are datagrams to remote, sent from
+	// udpSrc/udpIfIndex when known (IP_PKTINFO).
+	udpSock    *udpSocket
+	udpSrc     netip.Addr
+	udpIfIndex int
 	// tcpConn is set for TCP; replies are length-prefixed on the connection.
 	tcpConn net.Conn
 
@@ -102,8 +105,7 @@ func (w *responseWriter) applyDelay() {
 }
 
 func (w *responseWriter) writeUDP(b []byte) error {
-	_, err := w.udpConn.WriteToUDPAddrPort(b, w.remote)
-	return err
+	return w.udpSock.writeTo(b, w.udpSrc, w.udpIfIndex, w.remote)
 }
 
 func (w *responseWriter) writeTCP(b []byte) error {

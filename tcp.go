@@ -108,6 +108,8 @@ func readTCPMessage(conn net.Conn, idle time.Duration) ([]byte, error) {
 
 func toAddrPort(a net.Addr) netip.AddrPort {
 	switch v := a.(type) {
+	case nil:
+		return netip.AddrPort{}
 	case *net.TCPAddr:
 		return v.AddrPort()
 	case *net.UDPAddr:

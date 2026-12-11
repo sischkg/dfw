@@ -42,7 +42,8 @@ func (s *Server) startUDP(lc ListenConfig) error {
 		if opened == 0 {
 			s.recordBound(UDP, local)
 		}
-		s.wg.Go(func() { s.readUDP(conn, local) })
+		sock := newUDPSocket(conn, lc.AddrPort.Addr().Unmap().Is4())
+		s.wg.Go(func() { s.readUDP(sock, local) })
 		opened++
 	}
 	return nil
@@ -65,26 +66,34 @@ func listenUDP(addr string, reuse bool) (*net.UDPConn, error) {
 	return conn, nil
 }
 
-// readUDP reads datagrams from conn and dispatches each inline. Running one
-// such goroutine per SO_REUSEPORT socket spreads the load across cores.
-func (s *Server) readUDP(conn *net.UDPConn, local netip.AddrPort) {
+// readUDP reads datagrams from sock and dispatches each inline. Running one
+// such goroutine per SO_REUSEPORT socket spreads the load across cores. When
+// the platform reports the datagram's destination (IP_PKTINFO), LocalAddr is
+// that destination and the reply is sent from the same address and interface.
+func (s *Server) readUDP(sock *udpSocket, bound netip.AddrPort) {
 	buf := make([]byte, 65535)
 	for {
-		n, remote, err := conn.ReadFromUDPAddrPort(buf)
+		n, remote, dst, ifIndex, err := sock.readFrom(buf)
 		if err != nil {
 			if isClosedErr(err) {
 				return
 			}
 			continue
 		}
+		local := bound
+		if dst.IsValid() {
+			local = netip.AddrPortFrom(dst.Unmap(), sock.port)
+		}
 		raw := make([]byte, n)
 		copy(raw, buf[:n])
 		rw := &responseWriter{
-			srv:       s,
-			transport: UDP,
-			local:     local,
-			remote:    remote,
-			udpConn:   conn,
+			srv:        s,
+			transport:  UDP,
+			local:      local,
+			remote:     remote,
+			udpSock:    sock,
+			udpSrc:     dst,
+			udpIfIndex: ifIndex,
 		}
 		s.dispatch(rw, raw)
 	}

@@ -388,6 +388,7 @@ type Config struct {
 - SO_REUSEPORT 利用時: 同一アドレスに N 個のソケットを bind し、カーネルがフロー分散する。各ソケットを専用 goroutine で受信・処理し、コアにマップする。N は設定可能で既定は `runtime.GOMAXPROCS(0)`。
 - SO_REUSEPORT 非対応時: 単一の UDP ソケットを複数のリーダ goroutine で読み処理する（機能は同じ、スケールのみ劣る）。
 - 利用可否は起動時に検出し、不可なら自動でフォールバックする。利用者が明示的に単一ソケットを選ぶオプションも設ける。
+- **宛先アドレスの取得（IP_PKTINFO）**: ワイルドカード（0.0.0.0 / [::]）やマルチホーム環境でも `Request.LocalAddr` が実際の宛先アドレスになるよう、`IP_PKTINFO` / `IPV6_RECVPKTINFO`（`golang.org/x/net/ipv4`・`ipv6`）で受信時に宛先アドレスと到着インターフェースを取得する。応答も同じ送信元アドレス・インターフェースから返す。取得できない環境ではバインドアドレスにフォールバックする。
 
 ```go
 type UDPConfig struct {
