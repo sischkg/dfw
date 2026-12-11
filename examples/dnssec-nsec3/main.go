@@ -9,11 +9,12 @@
 //	dig @127.0.0.1 -p 8053 +dnssec www.example.com A      # answer carries an RRSIG
 //	dig @127.0.0.1 -p 8053 +dnssec example.com NSEC3PARAM
 //	dig @127.0.0.1 -p 8053 +dnssec example.com DNSKEY
+//	dig @127.0.0.1 -p 8053 +dnssec nope.example.com A    # NXDOMAIN with NSEC3 proof
 //
 // NSEC3 uses 0 iterations and an empty salt (the RFC 9276 recommendation).
-// Positive answers validate; NSEC3 denial-of-existence proofs are out of scope
-// for this example, so negative answers carry only the signed SOA (see the
-// authzone doc).
+// Both positive answers and the NSEC3 denial-of-existence proofs (NODATA and
+// the NXDOMAIN closest-encloser proof, RFC 5155 Section 7.2) are complete and
+// validate fully with delv; see the authzone doc.
 package main
 
 import (

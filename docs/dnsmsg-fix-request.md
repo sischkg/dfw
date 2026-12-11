@@ -2,8 +2,10 @@
 
 DFW の DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）の過程で、dnsmsg に 3 件の不具合を確認しました。本書はその修正依頼です。
 
-> **対応状況: すべて修正済み ✅**（`v0.1.1-0.20261211211223-0d260c343ab4` で確認）。
-> DFW 側の暫定回避コードは削除し、サンプルは NSEC3 の反復回数を RFC 9276 推奨の 0 に変更しました。`delv` による検証も NSEC/NSEC3 の肯定応答・DNSKEY ともに `; fully validated` を確認。付録に記載していた DNSKEY 自己署名検証の事象も解消しました。
+> **対応状況: #1〜#3 は修正済み ✅**（`v0.1.1-0.20261211211223-0d260c343ab4` で確認）。
+> DFW 側の暫定回避コードは削除し、サンプルは NSEC3 の反復回数を RFC 9276 推奨の 0 に変更しました。`delv` による検証は、NSEC3 署名ゾーンの肯定応答・DNSKEY・**不在証明（NXDOMAIN のクロージャ証明、NODATA）**ともに `; fully validated` を確認。付録に記載していた DNSKEY 自己署名検証の事象も解消しました。
+>
+> **新規 #4（未修正）**: NSEC のタイプ番号が誤り（32 ではなく 47）。これにより NSEC 署名ゾーンの不在証明がリゾルバで検証できません。詳細は下記 #4。
 
 - **報告時の対象バージョン**: `github.com/sischkg/dnsmsg` commit `05aef83fd6de`（擬似バージョン `v0.1.1-0.20261211154116-05aef83fd6de`）
 - **修正確認バージョン**: commit `0d260c343ab4`（`v0.1.1-0.20261211211223-0d260c343ab4`）
@@ -14,6 +16,7 @@ DFW の DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）
 | 1 | NSEC3PARAM の RDATA に型ビットマップが付く | 高 | 応答が不正パケット化し、リゾルバが拒否（FORMERR） | ✅ 修正済み |
 | 2 | NSEC3 レコードのオーナー名がハッシュ名でない | 高 | NSEC3 の不在証明が RFC 非準拠で検証不能 | ✅ 修正済み |
 | 3 | NSEC3 署名で反復回数 0 を拒否 | 中 | RFC 9276 推奨の 0 回が使えない | ✅ 修正済み |
+| 4 | `TYPE_NSEC` の値が 32（正しくは 47） | 高 | NSEC がワイヤ上 NIMLOC(32) になり、NSEC 署名ゾーンの不在証明が検証不能 | ⬜ 未修正 |
 
 ---
 
@@ -109,6 +112,33 @@ RFC 9276 推奨設定で署名できない。DFW のサンプルでは暫定的�
 
 ---
 
+## 4. `TYPE_NSEC` の値が 32（正しくは 47）⬜ 未修正
+
+### 概要
+NSEC リソースレコードのタイプ番号は IANA 割り当てで **47**（RFC 4034）。しかし dnsmsg は `TYPE_NSEC = 32` と定義している。タイプ 32 は NIMLOC である。
+
+### 影響
+NSEC レコードがワイヤ上タイプ 32 として送出され、リゾルバは NSEC ではなく NIMLOC と解釈する。このため NSEC 署名ゾーンの不在証明（NODATA/NXDOMAIN）が検証できない（`delv` で `validating .../NIMLOC: no valid signature found` となり失敗）。NSEC の RRSIG も TypeCovered が 32 になるため、チェーンが成立しない。
+
+NSEC3（タイプ 50）・NSEC3PARAM（タイプ 51）は正しいため影響を受けない（NSEC3 署名ゾーンの不在証明は `delv` で完全検証できる）。
+
+### 原因箇所
+- `dnsmsg.go:92` — `TYPE_NSEC ResourceType = 32`
+
+### 期待
+`TYPE_NSEC = 47`。
+
+### 修正案
+`dnsmsg.go:92` を `TYPE_NSEC ResourceType = 47` に修正する。あわせて、タイプ番号→名前の対応表や文字列変換に NSEC(47) が正しく含まれることを確認する。
+
+### テスト案
+`TYPE_NSEC == 47` を固定するテストを追加。NSEC レコードのワイヤ化→パースのラウンドトリップでタイプが保持されること、`delv` で NSEC 署名ゾーンの NXDOMAIN/NODATA が検証できることを確認。
+
+### DFW 側の状況
+NSEC サンプル（`examples/dnssec-nsec`）の不在証明ロジックは実装済みだが、本不具合のためリゾルバ検証は本修正待ち。NSEC3 サンプル（`examples/dnssec-nsec3`）は完全な不在証明が `delv` で検証できる。
+
+---
+
 ## 付録: delv による DNSKEY 自己署名検証 ✅ 解消
 
 報告時は、`delv` の島（island of trust）検証で DNSKEY RRset の自己署名検証が
@@ -116,4 +146,4 @@ RFC 9276 推奨設定で署名できない。DFW のサンプルでは暫定的�
 
 **修正確認バージョンでは解消**。NSEC/NSEC3 いずれの署名ゾーンでも、`delv -a <anchor> +root=example.com` による肯定応答・DNSKEY の検証が `; fully validated` となることを確認した。
 
-なお、不在証明（NXDOMAIN/NODATA）の完全な検証（NSEC3 のクロージャ／ワイルドカード証明）はサンプル側で生成していないため、負応答は `delv` では検証されない（これは DFW サンプルの簡易化であり dnsmsg の問題ではない）。
+NSEC3 の不在証明（NXDOMAIN のクロージャ証明・NODATA）もサンプル側で完全実装し、`delv` で `; negative response, fully validated` を確認済み。NSEC の不在証明はサンプル実装済みだが、上記 #4（`TYPE_NSEC` の値誤り）のため現状リゾルバでは検証できず、#4 の修正待ち。
