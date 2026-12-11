@@ -5,14 +5,20 @@ DFW の実装にあたり、依存ライブラリ [dnsmsg](https://github.com/si
 * 調査対象コミット: `49e68946f74fabac6e81b2fc7d1ccf7552bedc8c`（master, 棚卸し時と同一）
 * モジュールパス: `github.com/sischkg/dnsmsg`
 
+## 対応状況
+
+> **すべて実装済み（dnsmsg `05aef83fd6de41bfebba1b3ee1d8e8873287a25f`, PR #1 "feat/edns-extended-rcode"）。**
+> 本ドキュメントの必須・推奨の両項目が upstream で対応された。`go build ./...` 成功、関連テスト（専用の `extended_rcode_test.go` を含む）通過を確認済み（2026-12-11, Go 1.27.4）。
+> DFW 実装時の留意点は各項目末尾の「実装状況」を参照。
+
 ## 要約
 
 dnsmsg は DFW が必要とする DNS プロトコル処理の大部分を提供しており、追加要件は少ない。
 
-| # | 内容 | 区分 |
-|---|------|------|
-| 1 | EDNS 拡張 RCODE（12ビット RCODE）の表現 | **必須** |
-| 2 | OPCODE・RCODE の名前付き定数の追加 | 推奨（数値で代用可能） |
+| # | 内容 | 区分 | 状況 |
+|---|------|------|------|
+| 1 | EDNS 拡張 RCODE（12ビット RCODE）の表現 | **必須** | ✅ 実装済み |
+| 2 | OPCODE・RCODE の名前付き定数の追加 | 推奨（数値で代用可能） | ✅ 実装済み |
 
 ---
 
@@ -78,6 +84,15 @@ func (r RecordOPT) packedTTL() uint32 {
 * OPT RR を含むメッセージで RCODE 16（BADVERS）を設定し、WireFormat へ変換 → 再解析して同じ拡張 RCODE が得られる（round-trip）。
 * 既存の拡張 RCODE 0 のメッセージの挙動は変わらない（後方互換）。
 
+### 実装状況 ✅
+
+* `RecordOPT` に `ExtendedRCODE uint8` を追加。`packedTTL()` が `ExtendedRCODE<<24 | Version<<16 | Flags`、`unpackOPTFields()` が `rr.TTL >> 24` で復元（wire 往復対応）。
+* 提案どおりヘルパ `Message.SetExtendedRCODE(uint16)` / `Message.ExtendedRCODE() uint16` を提供。12ビット RCODE をヘッダ（下位4bit）と OPT（上位8bit）へ分割/合成する。
+* エラー処理: `code > 0x0fff` は拒否。16以上を OPT 無しで設定するとエラー（`SetEDNS0` を先に呼ぶよう案内）。
+* JSON は `ExtendedRCODE == 0` のとき出力省略で後方互換。
+* 受け入れ条件（BADVERS の wire 往復）を `extended_rcode_test.go` が網羅。
+* **DFW 実装時の留意点**: `Message.SetExtendedRCODE`/`ExtendedRCODE` が内部で使う `optRecord()` は OPT を値型 `RecordOPT` のみ照合する（`*RecordOPT` は非対応）。`SetEDNS0` は値型で格納するため通常は問題ないが、DFW 側では OPT を値型 `RecordOPT` で統一して扱う。
+
 ---
 
 ## 2. OPCODE・RCODE の名前付き定数の追加 — 推奨
@@ -122,6 +137,11 @@ const RCodeBadVers uint16 = 16 // RFC 6891
 ### 位置づけ
 
 * 「1.」が実現されれば、BADVERS の表現自体は可能になる。本項の定数は利便性の向上であり、DFW は定数が無くても数値で実装を進められる。
+
+### 実装状況 ✅
+
+* `OpcodeNotify (4)` / `OpcodeUpdate (5)`、`RCodeYXDomain (6)` 〜 `RCodeNotZone (10)`（`RCodeNotAuth (9)` を含む）、拡張RCODE `RCodeBadVers (16)` を追加。
+* 各定数の数値を固定するテスト（`TestOpcodeRcodeConstants`）も追加されている。
 
 ---
 
