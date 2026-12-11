@@ -257,3 +257,21 @@ type NSEC3Params struct {
 
 - NSEC3 応答・ゾーン NSEC3 署名は dnsmsg の `RecordNSEC3` / `RecordNSEC3PARAM` / `Zone.SignNSEC3` を用いて生成する。
 - 異常応答テスト用に、誤った iterations/salt/ハッシュや不整合チェーンを利用者が指定・構成できる。
+
+---
+
+## 9. TSIG 詳細
+
+### 対応アルゴリズム
+
+dnsmsg の `SupportedTSIGAlgorithms()` が返す全セットを採用する（HMAC-MD5 を含む HMAC-SHA 一式）。非推奨の HMAC-MD5 も含めるのは、DNSSEC アルゴリズムの決定（§8）と同様、リゾルバ・セカンダリの挙動検証という用途に有用なため。
+
+- 鍵・署名・検証は dnsmsg（`TSIGKey` / `NewTSIGKeyFromString` / `Message.SignTSIG` / `VerifyTSIG`）を用いる。
+- 鍵の集合管理（鍵名→鍵）は DFW の `TSIGKeyStore` が担う。
+- 検証失敗時は `TSIGErrorBadKey/BadSig/BadTime` 等に応じて BADKEY/BADSIG/BADTIME で応答する。
+- AXFR のマルチメッセージ TSIG は `TSIGOptions.TimersOnly`（RFC 8945 5.3.1）で対応。
+
+### fudge の既定値
+
+- 既定: **300 秒**（dnsmsg の `TSIGDefaultFudge = 300` に合わせる。RFC 8945 でも一般的な値）。
+- 検証・署名時に利用者が上書きできる（異常応答テスト用に過大・過小な fudge も指定可能）。
