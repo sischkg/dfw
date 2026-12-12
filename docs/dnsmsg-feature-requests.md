@@ -1,6 +1,6 @@
 # dnsmsg 機能追加要望
 
-DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不在証明）で、dnsmsg に自前実装を書かざるを得なかった処理をまとめます。いずれも DNS メッセージ／名前／DNSSEC を扱う dnsmsg に置くのが自然と考えられる機能です。
+DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不在証明）で dnsmsg に自前実装を書かざるを得なかった処理と、DFW に追加予定の機能（ゾーンファイルのロード）を実装するにあたり dnsmsg 側に置くのが健全と考えられる機能をまとめます。いずれも DNS メッセージ／名前／DNSSEC／ゾーンデータを扱う dnsmsg に置くのが自然な機能です。
 
 - 本書は **機能追加** の要望です。既存機能の不具合は [dnsmsg-fix-request.md](dnsmsg-fix-request.md)（#1〜#4、対応済み）を参照してください。
 - 行番号・シグネチャは `v0.1.1-0.20261212014850-60345e1a135a` 時点のもの。
@@ -15,6 +15,7 @@ DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不�
 | 4 | ワイルドカード名の生成ヘルパー | 低 | `wildcard`（`*.` 付与） |
 | 5 | EDNS DO ビットの公開定数 | 低 | `ednsFlags`（`0x8000` をハードコード） |
 | 6 | （検討）NSEC/NSEC3 の match/cover 判定 | 要検討 | `nsecCover` / `nsec3Match` / `nsec3Cover` |
+| 7 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 |
 
 ---
 
@@ -155,6 +156,53 @@ const EDNSFlagDO uint16 = 0x8000 // DNSSEC OK bit (RFC 3225)
 - DFW に入れるなら #1〜#2（ハッシュ・エンコード）だけ dnsmsg にあれば、cover/match は DFW 側で薄く実装できます。
 
 **提案**: まず #1・#2 を dnsmsg に追加し、cover/match の置き場所はその後に判断する。#1・#2 があれば本項の自前実装は大幅に簡素化されます。
+
+---
+
+## 7. ゾーンファイル（マスターファイル形式）のパース（優先度: 高）
+
+### 概要
+DFW にゾーンファイルのロード機能を追加したい。ゾーンファイル（RFC 1035 のマスターファイル形式）のパーサを **dnsmsg に実装する**のが健全と考えます。
+
+> この項目はサンプルの自前実装ではなく、DFW に追加予定の機能に伴う要望です。パーサの置き場所（dnsmsg か DFW か）を検討した結論として dnsmsg を推奨します。
+
+### なぜ dnsmsg が自然か
+1. **マスターファイル形式は DNS データの presentation 表現**であり、ワイヤ形式・presentation 形式と同じ RFC 1035 が定義する dnsmsg の責務そのもの。dnsmsg は既に各 RR の presentation パーサ（`NewRecordXXXFromString`）・`DomainName`・エスケープ・正準形を持つ。
+2. **round-trip の非対称**: dnsmsg には `Zone.String()`（ゾーン→テキスト）が既にあるが、その逆（テキスト→`Zone`）がない。パーサはこの穴を埋めるもので、`Zone.String()` の隣に置くのが最も据わりが良い。
+3. **必要な材料がすべて dnsmsg 内部にある**: `$ORIGIN`/`$TTL`/`@`/相対名補完/`\DDD` エスケープ/各 RR の RDATA 文法は、いずれも dnsmsg の `DomainName`・`Label`・`NewRecordXXXFromString` の操作。DFW 側に置くとこれらを呼び直し、名前・エスケープ処理を部分的に再実装することになる。
+4. **再利用性**: ゾーンファイル読み込みは権威サーバ作者に限らず、ツール・テストフィクスチャ・署名・リゾルバなど dnsmsg 利用者全般に有用。DFW に閉じ込めると非 DFW 利用者が使えない。
+
+### 望む API（案）
+```go
+// Load は r からマスターファイル形式を読み、Zone を返す。ファイル内の
+// $ORIGIN/$TTL があればそれを優先し、なければ引数を既定に使う。
+func Load(r io.Reader, origin DomainName, defaultTTL uint32) (Zone, error)
+
+// LoadFile はパスからロードする（$INCLUDE を相対パスで解決できる）。
+func LoadFile(path string, origin DomainName, defaultTTL uint32) (Zone, error)
+```
+
+- `$INCLUDE` はファイルシステムに触れるため、`Load`（`io.Reader` ベース、`$INCLUDE` 解決はオープナ注入または非対応）と `LoadFile`（パスから解決）を分けると、dnsmsg をファイルシステムに直結させずに済む。
+
+### v1 のスコープ（BIND / NSD 共通）
+BIND と NSD のゾーンファイルは同じ RFC 1035 マスターファイル形式なので、1 つのパーサで両方を読める。v1 は共通構文に絞る:
+
+- `;` コメント・空行
+- ディレクティブ: `$ORIGIN`、`$TTL`、`$INCLUDE`（オプションの origin 付き）
+- `@`（現在の origin）、相対名の origin 補完、FQDN 判定
+- オーナー名の省略（行頭空白 → 直前のオーナーを継承）
+- フィールド順の揺れ: `[owner] [TTL] [class] <type> <rdata>` と `[owner] [class] [TTL] …` の双方
+- TTL 省略時は `$TTL` の既定値／継承
+- 括弧 `( )` による複数行 RDATA（SOA・RRSIG・DNSKEY で必須）
+- TXT のダブルクォート文字列とエスケープ、名前中の `\` / `\DDD`
+- TTL 単位サフィックス（`s/m/h/d/w`）
+- 型名 → `NewRecordXXXFromString` へのディスパッチ、結果を `ResourceRecordsToZone` で `Zone` 化
+
+### v2 送り
+- `$GENERATE`（BIND 拡張。lhs/rhs のレンジと `${offset,width,base}` 修飾）。最も複雑で必須度が低いため後続バージョンで追加。
+
+### DFW 側の扱い
+DFW には「ファイルを読んでハンドラのゾーン表に載せる」薄い便利層だけを置き、実体は dnsmsg の `Load`/`LoadFile` に委譲する。コア API は薄いまま保つ。
 
 ---
 
