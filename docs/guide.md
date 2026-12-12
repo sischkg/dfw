@@ -203,6 +203,65 @@ func serve(w dfw.ResponseWriter, r *dfw.Request) error {
 - TSIG 付きだが検証に失敗したクエリには、フレームワークが自動で NOTAUTH（TSIG エラーコード付き）を返します。ハンドラは呼ばれません。
 - `TSIGResult.Error` は失敗時の TSIG エラーコード（`dnsmsg.TSIGErrorBadKey` / `BadSig` / `BadTime` など）です。
 
+## ゾーンファイルの読み込み（ZoneSet）
+
+RFC 1035 のマスターファイル（BIND / NSD 共通構文のゾーンファイル）を読み込むための薄い便利層です。パース自体は dnsmsg の `ParseZone` / `ReadZoneFile` に委譲し、DFW 側は **複数ゾーンを origin で索く表**（`ZoneSet`）と、クエリ名に対する**最長一致**の選択を提供します。
+
+`ZoneSet` は応答の組み立て・署名・委任は行いません。保持するのは `dnsmsg.Zone` の集合だけで、ハンドラがそこから応答を作ります。
+
+```go
+zones := dfw.NewZoneSet()
+
+// ファイルから読み込む（origin と、ファイルに $TTL が無い場合の既定 TTL を渡す）
+if _, err := zones.LoadFile("example.com.zone", "example.com.", 3600); err != nil {
+    log.Fatal(err)
+}
+// io.Reader からも読める
+_, err := zones.LoadReader(r, "sub.example.com.", 300)
+
+// すでにある dnsmsg.Zone をそのまま載せる（プログラムで組み立てた／署名済みなど）
+zones.Add(builtZone)
+```
+
+ファイル先頭の `$ORIGIN` / `$TTL` があればそれが優先され、無ければ引数の `origin` / `defaultTTL` が既定になります。同じ origin を再度読み込むと置き換わります（大小文字無視）。
+
+ハンドラからは `Find` で権威ゾーンを最長一致で引きます:
+
+```go
+func (h *myHandler) ServeDNS(w dfw.ResponseWriter, r *dfw.Request) error {
+    resp := &dnsmsg.Message{
+        ID: r.Message.ID, QR: dnsmsg.QRResponse, RD: r.Message.RD,
+        QDCOUNT:         uint16(len(r.Message.QuestionSection)),
+        QuestionSection: r.Message.QuestionSection,
+    }
+    if len(r.Message.QuestionSection) == 0 {
+        resp.RCODE = dnsmsg.RCodeRefused
+        return w.Reply(resp)
+    }
+    q := r.Message.QuestionSection[0]
+    z, ok := h.zones.Find(q.QName) // 子ゾーンがあれば親より子が選ばれる
+    if !ok {
+        resp.RCODE = dnsmsg.RCodeRefused // 権威外
+        return w.Reply(resp)
+    }
+    if rrset, ok := z.FindRRSet(q.QName, q.Type); ok {
+        // ... rrset.RData から応答（Answer セクション）を組み立てる
+        _ = rrset
+    }
+    return w.Reply(resp)
+}
+```
+
+`examples/internal/authzone` の `selectZone` はこの `Find` と同じ最長一致ロジックで、`ZoneSet` に置き換えられます。
+
+- `Find(name)` … name の祖先で最も長い origin を持つゾーンを返す（委任点では子ゾーンが勝つ）。
+- `Zone(origin)` … origin が完全一致するゾーン。
+- `Zones()` / `Len()` … 全ゾーン列挙と件数。
+
+> **制限**（dnsmsg 側）: `$INCLUDE` と `$GENERATE` は未対応（エラー）。RDATA 内のドメイン名は絶対名として扱われるため末尾ドットを付けてください。詳細は dnsmsg `ParseZone` のドキュメントを参照。
+>
+> `ZoneSet` は読み込み完了後に読み取り専用で使う前提です。起動時に全ゾーンを読み込み、以降はハンドラから `Find` などで参照してください（並行読み取りは安全、並行変更は非対応）。
+
 ## DNSSEC 署名
 
 鍵を `DNSSECKeyStore` に登録して `Config.DNSSECKeys` に渡します。`dnssec-keygen` で作った鍵ファイルを読み込むほか、実行時に生成した鍵をそのまま登録できます。

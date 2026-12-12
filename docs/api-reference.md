@@ -21,6 +21,8 @@ go doc github.com/sischkg/dfw.Server   # 型単位
   - [EDNSInfo](#ednsinfo) / [TSIGResult](#tsigresult)
 - [鍵ストア](#鍵ストア)
   - [TSIGKeyStore](#tsigkeystore) / [DNSSECKeyStore](#dnsseckeystore) / [NSEC3Params](#nsec3params)
+- [ゾーン](#ゾーン)
+  - [ZoneSet](#zoneset)
 - [列挙型](#列挙型)
   - [Transport](#transport) / [LogOutput](#logoutput) / [LogFormat](#logformat) / [SyslogFacility](#syslogfacility) / [QueryLogFormat](#querylogformat)
 - [コールバック](#コールバック)
@@ -398,6 +400,34 @@ type NSEC3Params struct {
 ```
 
 NSEC3 応答生成・ゾーン署名のパラメータ。ゼロ値は RFC 9276 推奨（SHA-1・反復 0・ソルト空・opt-out なし）です。
+
+---
+
+## ゾーン
+
+### ZoneSet
+
+```go
+type ZoneSet struct { /* ... */ }
+
+func NewZoneSet() *ZoneSet
+func (s *ZoneSet) Add(z dnsmsg.Zone)
+func (s *ZoneSet) LoadReader(r io.Reader, origin string, defaultTTL uint32) (dnsmsg.Zone, error)
+func (s *ZoneSet) LoadFile(path, origin string, defaultTTL uint32) (dnsmsg.Zone, error)
+func (s *ZoneSet) Find(name dnsmsg.DomainName) (dnsmsg.Zone, bool)
+func (s *ZoneSet) Zone(origin dnsmsg.DomainName) (dnsmsg.Zone, bool)
+func (s *ZoneSet) Zones() []dnsmsg.Zone
+func (s *ZoneSet) Len() int
+```
+
+origin で索く権威ゾーンの集合。マスターファイルのパースは dnsmsg（`ParseZone` / `ReadZoneFile`）に委譲する薄い便利層で、応答生成・署名・委任は行わない。
+
+- `Add` … 既存の `dnsmsg.Zone` を追加。同一 origin は置き換え（大小文字無視）。ゼロ値の `ZoneSet` でも使用可。
+- `LoadReader` / `LoadFile` … マスターファイルを読み込んで追加し、パース結果を返す。`origin`／`defaultTTL` はファイル内に `$ORIGIN`／`$TTL` が無い場合の既定。失敗時はセットに追加しない。
+- `Find` … name の祖先で最長 origin のゾーン（委任点では子が勝つ）。権威外なら `ok=false`。
+- `Zone` … origin 完全一致。`Zones` / `Len` … 全件列挙と件数。
+
+読み込み完了後は読み取り専用で使う前提（並行読み取りは安全、並行変更は非対応）。`$INCLUDE`／`$GENERATE` は未対応。
 
 ---
 
