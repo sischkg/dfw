@@ -4,10 +4,9 @@ DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不�
 
 - 本書は **機能追加** の要望です。既存機能の不具合は [dnsmsg-fix-request.md](dnsmsg-fix-request.md)（#1〜#4、対応済み）を参照してください。
 
-> **対応状況: #1〜#5 は実装済み ✅**（#1〜#4 は `v0.1.1-0.20261212025114-7f48b94ada6a`、#5 は `v0.1.1-0.20261212032953-a5140029cd73` で確認）。
-> #6（ゾーンファイルのパース）は未実装。
+> **対応状況: #1〜#6 すべて実装済み ✅**（#1〜#4 は `v0.1.1-0.20261212025114-7f48b94ada6a`、#5 は `v0.1.1-0.20261212032953-a5140029cd73`、#6 は `v0.1.1-0.20261212045311-4ecdc6deb43e` で確認）。
 
-- 行番号・シグネチャは、未実装項目（#6）は `v0.1.1-0.20261212014850-60345e1a135a`、実装済み項目は各確認版時点のもの。
+- シグネチャは各確認版時点のもの。
 
 ## 優先度まとめ
 
@@ -18,7 +17,7 @@ DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不�
 | 3 | サブドメイン（ゾーン包含）判定の述語 | 中 | `inZone` / `closestEncloser` のラベル操作 | ✅ 実装済み |
 | 4 | ワイルドカード名の生成ヘルパー | 低 | `wildcard`（`*.` 付与） | ✅ 実装済み |
 | 5 | NSEC/NSEC3 の match/cover 判定 | 中 | `nsecCover` / `nsec3Match` / `nsec3Cover` | ✅ 実装済み |
-| 6 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 | ⬜ 未実装 |
+| 6 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 | ✅ 実装済み |
 
 ---
 
@@ -162,7 +161,19 @@ func (d DomainName) WildcardName() DomainName
 
 ---
 
-## 6. ゾーンファイル（マスターファイル形式）のパース（優先度: 高）
+## 6. ゾーンファイル（マスターファイル形式）のパース（優先度: 高）✅ 実装済み
+
+> 実装確認（`v0.1.1-0.20261212045311-4ecdc6deb43e`）: `zonefile.go` に以下が追加された。要望の `Load`/`LoadFile` は `ParseZone`/`ReadZoneFile` という名前で実装（`io.Reader` ベースと path ベースの分離、という設計はそのまま）。
+> ```go
+> func ParseZone(r io.Reader, origin DomainName, defaultTTL uint32) (Zone, error)
+> func ReadZoneFile(path string, origin DomainName, defaultTTL uint32) (Zone, error)
+> func NewZone(origin DomainName, defaultTTL uint32) Zone // 空ゾーン構築も追加
+> ```
+> 返る `Zone` の `Origin`/`DefaultTTL` は先頭レコード時点で有効な値（先頭の `$ORIGIN`/`$TTL` が apex origin／既定 TTL になる）。
+>
+> **検証済み**（本リポジトリで独立テストを実行）: v1 スコープの構文——`;` コメント・空行、`$ORIGIN`/`$TTL`、`@`、相対名の origin 補完、オーナー名継承（行頭空白）、`[owner] [TTL] [class] <type>` と `[owner] [class] [TTL] …` の両順序、括弧による複数行 RDATA（SOA）、TXT の複数 character-string、TTL 単位サフィックス（`1h`）、RFC 3597 汎用表記（`\# len hex`）——が期待通り動作し、`Zone.String()` → `ParseZone` の round-trip も成立。文書化された制限（`$INCLUDE` はエラー、`$GENERATE` は未対応、複合 TTL `1w12h` はエラー、RDATA 内のドメイン名は絶対名扱い＝末尾ドット必須）も確認。
+>
+> **v2 送り（未実装・妥当）**: `$GENERATE`。当初の方針どおり後続バージョン。
 
 ### 概要
 DFW にゾーンファイルのロード機能を追加したい。ゾーンファイル（RFC 1035 のマスターファイル形式）のパーサを **dnsmsg に実装する**のが健全と考えます。

@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/prometheus/client_golang v1.25.0
-	github.com/sischkg/dnsmsg v0.1.1-0.20261212032953-a5140029cd73
+	github.com/sischkg/dnsmsg v0.1.1-0.20261212045311-4ecdc6deb43e
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 )
