@@ -262,6 +262,11 @@ func (h *myHandler) ServeDNS(w dfw.ResponseWriter, r *dfw.Request) error {
 >
 > `ZoneSet` は読み込み完了後に読み取り専用で使う前提です。起動時に全ゾーンを読み込み、以降はハンドラから `Find` などで参照してください（並行読み取りは安全、並行変更は非対応）。
 
+動作例:
+
+- `examples/loadzone/` — 未署名ゾーンファイルを読み込み、肯定応答・CNAME 追跡・委譲 referral・NODATA/NXDOMAIN（SOA 付き）を返す。
+- `examples/loadzone-signed/` — `dnssec-keygen`/`dnssec-signzone` で**オフライン署名済み**のゾーンファイル（DNSKEY・RRSIG・NSEC 入り）をそのまま読み込み、実行時は無署名で配信する。肯定応答に RRSIG を添付し、NSEC による不在証明（NODATA/NXDOMAIN）を組み立てる。`delv` で肯定応答・DNSKEY が `; fully validated`、NODATA/NXDOMAIN が `; negative response, fully validated` を確認済み。鍵生成・署名・再生成の手順は同ディレクトリの `README.md` を参照。
+
 ## DNSSEC 署名
 
 鍵を `DNSSECKeyStore` に登録して `Config.DNSSECKeys` に渡します。`dnssec-keygen` で作った鍵ファイルを読み込むほか、実行時に生成した鍵をそのまま登録できます。
@@ -317,7 +322,9 @@ NODATA / NXDOMAIN の不在証明（negative response）の組み立て方は、
 - **NXDOMAIN（NSEC）**: 対象名を挟む NSEC（cover）と、ワイルドカード不在を示す NSEC を入れます。
 - **NXDOMAIN（NSEC3）**: RFC 5155 §7.2 のクロージャ証明 — closest encloser に一致する NSEC3、next closer name を網羅する NSEC3、ワイルドカードを網羅する NSEC3 の 3 点（重複は集約）。
 
-`examples/dnssec-nsec` / `examples/dnssec-nsec3` は、NXDOMAIN・NODATA ともに `delv` で `; negative response, fully validated` を確認済みです。
+`examples/dnssec-nsec` / `examples/dnssec-nsec3` は、起動時にオンライン署名して不在証明を組み立てる例です。NXDOMAIN・NODATA ともに `delv` で `; negative response, fully validated` を確認済みです。
+
+一方 `examples/loadzone-signed` は、**オフライン署名済みゾーンに含まれる NSEC/RRSIG をそのまま使って**不在証明を返す例です（実行時に署名しない）。読み込んだ NSEC レコードに `dnsmsg.RecordNSEC.Covers`、closest encloser の算出に `DomainName.ParentDomainNames`、ワイルドカード名に `DomainName.WildcardName` を使い、NODATA/NXDOMAIN を組み立てます。こちらも `delv` で完全検証済みです。
 
 ## AXFR（ゾーン転送）
 

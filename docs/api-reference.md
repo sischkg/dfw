@@ -429,6 +429,8 @@ origin で索く権威ゾーンの集合。マスターファイルのパース�
 
 読み込み完了後は読み取り専用で使う前提（並行読み取りは安全、並行変更は非対応）。`$INCLUDE`／`$GENERATE` は未対応。
 
+使用例: `examples/loadzone`（未署名ゾーンのロードと配信）、`examples/loadzone-signed`（`dnssec-signzone` で署名済みのゾーンをそのままロードし、RRSIG・NSEC を含めて配信。`delv` で完全検証済み）。使い方の解説は[使用方法ガイド](guide.md#ゾーンファイルの読み込みzoneset)参照。
+
 ---
 
 ## 列挙型
