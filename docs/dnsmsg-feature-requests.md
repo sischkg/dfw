@@ -13,9 +13,8 @@ DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不�
 | 2 | NSEC3 オーナー名の base32hex エンコード／デコード | 高 | `nsec3HexEncoding`（base32hex）と `NextHashedName` のデコード |
 | 3 | サブドメイン（ゾーン包含）判定の述語 | 中 | `inZone` / `closestEncloser` のラベル操作 |
 | 4 | ワイルドカード名の生成ヘルパー | 低 | `wildcard`（`*.` 付与） |
-| 5 | EDNS DO ビットの公開定数 | 低 | `ednsFlags`（`0x8000` をハードコード） |
-| 6 | （検討）NSEC/NSEC3 の match/cover 判定 | 要検討 | `nsecCover` / `nsec3Match` / `nsec3Cover` |
-| 7 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 |
+| 5 | （検討）NSEC/NSEC3 の match/cover 判定 | 要検討 | `nsecCover` / `nsec3Match` / `nsec3Cover` |
+| 6 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 |
 
 ---
 
@@ -122,25 +121,7 @@ func (d DomainName) WildcardName() DomainName
 
 ---
 
-## 5. EDNS DO ビットの公開定数（優先度: 低）
-
-### 概要
-応答の OPT に DNSSEC OK（DO）ビットを立てる際、フラグ値 `0x8000` をハードコードしました（`SetEDNS0` 自体は dnsmsg にあり有用）。
-
-```go
-// authzone.go: 自前実装
-func ednsFlags(do bool) uint16 { if do { return 0x8000 }; return 0 }
-```
-
-### 望む API（案）
-```go
-const EDNSFlagDO uint16 = 0x8000 // DNSSEC OK bit (RFC 3225)
-```
-マジックナンバーを避けられます。
-
----
-
-## 6. （検討）NSEC/NSEC3 の match / cover 判定（優先度: 要検討）
+## 5. （検討）NSEC/NSEC3 の match / cover 判定（優先度: 要検討）
 
 ### 概要
 不在証明の中核である「名前に一致する NSEC/NSEC3」「区間が名前（ハッシュ）を網羅する NSEC3（ラップアラウンド含む）」の判定を手書きしました（`nsecCover` / `nsec3Match` / `nsec3Cover`）。
@@ -159,7 +140,7 @@ const EDNSFlagDO uint16 = 0x8000 // DNSSEC OK bit (RFC 3225)
 
 ---
 
-## 7. ゾーンファイル（マスターファイル形式）のパース（優先度: 高）
+## 6. ゾーンファイル（マスターファイル形式）のパース（優先度: 高）
 
 ### 概要
 DFW にゾーンファイルのロード機能を追加したい。ゾーンファイル（RFC 1035 のマスターファイル形式）のパーサを **dnsmsg に実装する**のが健全と考えます。
@@ -215,6 +196,7 @@ DFW には「ファイルを読んでハンドラのゾーン表に載せる」�
 - `DomainName.ParentDomainNames` — 自身＋祖先を最長一致順で列挙（closest encloser 探索に有用）。
 - `Zone.FindRRSet` / `AddRRSet` / `RemoveRRSet` / `ResourceRecordsToZone` — ゾーンの RRset 管理。
 - `Message.SetEDNS0` — 応答への OPT 付与。
+- `EDNS0FlagDO`（`record-opt.go:218`、`uint16 = 0x8000`）— DNSSEC OK ビットの定数。サンプルの `ednsFlags` が `0x8000` を直書きしていたが、これを使えば不要（サンプル側の整理対象）。
 - `RecordNSEC3` / `RecordNSEC3PARAM` と `SignNSEC3` — NSEC3 の署名（#1〜#4 の修正後は RFC 準拠）。
 
 > ※ サンプルには `lower`（文字列小文字化比較）など、`DomainName.Equal` で置き換え可能な自前ヘルパーも残っています。これは dnsmsg の不足ではなく DFW サンプル側の整理対象です。
