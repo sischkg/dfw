@@ -171,6 +171,23 @@ example.com. 3600 IN SOA ns1.example.com. admin.example.com. 1 7200 3600 1209600
 
 同じ署名を 1 トークンに連結（`sBkTmo...zQXC...==`）すれば成功するため、原因は「連結後に base64 中の空白が残る」こと。
 
+貼り付けて再現できる Go コード（dnsmsg リポジトリ内のテストとして）:
+```go
+func TestParseZoneWrappedBase64(t *testing.T) {
+	origin, _ := NewDomainNameFromString("example.com.")
+	const z = `example.com. 3600 IN SOA ns1.example.com. admin.example.com. 1 7200 3600 1209600 3600
+    3600 RRSIG SOA 15 2 3600 1797049085 1800073085 3283 example.com. (
+        sBkTmoLKFKdurbsmkoDBZ43GTuZblIZireEO
+        NyaoZhictbc9n51ghfNfRR4aX7oVrMeRrj3b
+        zQXCxKzxy8GxCw== )
+`
+	if _, err := ParseZone(strings.NewReader(z), origin, 3600); err != nil {
+		t.Fatalf("want success, got: %v", err) // 現状: invalid RRSIG record format
+	}
+}
+```
+（署名の base64 は内容の妥当性ではなく「空白で分割されている」ことが論点。1 行に連結した `sBkTmo...zQXCxKzxy8GxCw==` であれば現状でも成功する。）
+
 ### 期待
 RFC 1035 §5.1 は `( )` 内で任意の空白・改行を許容します。base64/base32 で表現される RDATA フィールド（RRSIG 署名、DNSKEY/CDNSKEY 公開鍵、DS/CDS/TLSA の 16 進、NSEC3 の salt/hash など）は、フィールド内の空白を除去してからデコードすべきです。
 
@@ -197,6 +214,20 @@ RRSIG の Signature Inception / Expiration は、RFC 4034 §3.2 で **`YYYYMMDDH
 → `line N: invalid expiration "20270116041805"`
 
 （同じレコードで日時をエポック秒 `1800073085` / `1797049085` にすれば成功する。）
+
+貼り付けて再現できる Go コード（dnsmsg リポジトリ内のテストとして）:
+```go
+func TestParseRRSIGDateForm(t *testing.T) {
+	// 14 桁の日時形式（dnssec-signzone 既定）。base64 は 1 行に連結済みなので
+	// #5 の影響は受けず、日時形式だけを検証できる。
+	const rrsig = "SOA 15 2 3600 20270116041805 20261212041805 3283 example.com. " +
+		"sBkTmoLKFKdurbsmkoDBZ43GTuZblIZireEONyaoZhictbc9n51ghfNfRR4aX7oVrMeRrj3bzQXCxKzxy8GxCw=="
+	if _, err := NewRecordRRSIGFromString(rrsig); err != nil {
+		t.Fatalf("want success, got: %v", err) // 現状: invalid expiration "20270116041805"
+	}
+}
+```
+`20270116041805` は UTC で `2027-01-16 04:18:05`（= エポック秒 `1800073085`）。
 
 ### 期待
 RFC 4034 §3.2 の両形式を受理する。`YYYYMMDDHHmmSS`（UTC）はエポック秒へ変換して格納。
