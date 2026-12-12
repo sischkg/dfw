@@ -6,7 +6,8 @@ network:
     - interface: 0.0.0.0
       kind: dns
 
-dnssec: false
+dnssec:
+  enable: false
 
 forward:
   - subtree: "example.com."
