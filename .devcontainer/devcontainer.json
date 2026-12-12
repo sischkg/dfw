@@ -2,8 +2,22 @@
   "name": "dfw",
   "image": "mcr.microsoft.com/devcontainers/go:1.27-bookworm",
   "features": {
-    "ghcr.io/devcontainers/features/node:1": {}
+    "ghcr.io/devcontainers/features/node:1": {},
+    // Docker-outside-of-docker (DooD): mount the HOST /var/run/docker.sock into
+    // the container, install the docker CLI + compose plugin + buildx, and fix
+    // non-root socket access. Containers started from here run on the host
+    // daemon, so the full-resolver test (test/fullresolver) can `docker compose
+    // up` from inside the dev container.
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
+  // Mount the workspace at the SAME absolute path as on the host. With DooD the
+  // in-container docker CLI resolves relative build contexts and bind-mount
+  // paths to absolute paths and sends them to the HOST daemon, which must find
+  // them at that same path (e.g. test/fullresolver/bind9/named.conf).
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+  "workspaceFolder": "${localWorkspaceFolder}",
+  // Match the host UID/GID so bind-mounted host paths stay writable.
+  "updateRemoteUserUID": true,
   "mounts": [
     "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind,consistency=cached",
     "source=${localEnv:HOME}/.claude.json,target=/home/vscode/.claude.json,type=bind,consistency=cached"

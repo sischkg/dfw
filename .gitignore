@@ -25,3 +25,6 @@ go.work.sum
 
 # Local-only reference compose (do not commit)
 /docker-compose-sample.yaml
+
+# Scratch / reference material kept in the repo working tree but never committed
+/tmp/

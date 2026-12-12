@@ -17,7 +17,9 @@ DFW で作った**権威サーバ**を、主要なフルリゾルバ 4 種から
 
 ## 実行
 
-Docker と docker compose プラグインが必要です。
+Docker と docker compose プラグインが必要です。本リポジトリの dev container では
+docker-outside-of-docker（DooD）でホストの Docker を利用でき、ワークスペースが
+ホストと同一の絶対パスにマウントされるため、そのまま実行できます。
 
 ```sh
 test/fullresolver/run-tests.sh
