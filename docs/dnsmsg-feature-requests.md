@@ -4,10 +4,10 @@ DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不�
 
 - 本書は **機能追加** の要望です。既存機能の不具合は [dnsmsg-fix-request.md](dnsmsg-fix-request.md)（#1〜#4、対応済み）を参照してください。
 
-> **対応状況: #1〜#4 は実装済み ✅**（`v0.1.1-0.20261212025114-7f48b94ada6a` で確認）。
-> #5（NSEC/NSEC3 の match/cover）は要検討のまま（置き場所未定。DFW 側で薄く実装する想定）。#6（ゾーンファイルのパース）は未実装。
+> **対応状況: #1〜#5 は実装済み ✅**（#1〜#4 は `v0.1.1-0.20261212025114-7f48b94ada6a`、#5 は `v0.1.1-0.20261212032953-a5140029cd73` で確認）。
+> #6（ゾーンファイルのパース）は未実装。
 
-- 行番号・シグネチャは、未実装項目は `v0.1.1-0.20261212014850-60345e1a135a`、実装済み項目は確認版 `v0.1.1-0.20261212025114-7f48b94ada6a` 時点のもの。
+- 行番号・シグネチャは、未実装項目（#6）は `v0.1.1-0.20261212014850-60345e1a135a`、実装済み項目は各確認版時点のもの。
 
 ## 優先度まとめ
 
@@ -17,7 +17,7 @@ DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不�
 | 2 | NSEC3 オーナー名の base32hex エンコード／デコード | 高 | `nsec3HexEncoding`（base32hex）と `NextHashedName` のデコード | ✅ 実装済み |
 | 3 | サブドメイン（ゾーン包含）判定の述語 | 中 | `inZone` / `closestEncloser` のラベル操作 | ✅ 実装済み |
 | 4 | ワイルドカード名の生成ヘルパー | 低 | `wildcard`（`*.` 付与） | ✅ 実装済み |
-| 5 | （検討）NSEC/NSEC3 の match/cover 判定 | 要検討 | `nsecCover` / `nsec3Match` / `nsec3Cover` | ⬜ 要検討 |
+| 5 | NSEC/NSEC3 の match/cover 判定 | 中 | `nsecCover` / `nsec3Match` / `nsec3Cover` | ✅ 実装済み |
 | 6 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 | ⬜ 未実装 |
 
 ---
@@ -133,22 +133,32 @@ func (d DomainName) WildcardName() DomainName
 
 ---
 
-## 5. （検討）NSEC/NSEC3 の match / cover 判定（優先度: 要検討）
+## 5. NSEC/NSEC3 の match / cover 判定（優先度: 要検討 → 実装）✅ 実装済み
+
+> 実装確認: dnsmsg に record レベルと zone レベルの両方で追加された（`v0.1.1-0.20261212032953-a5140029cd73`）。置き場所は dnsmsg に決着。
+>
+> record レベル（単体 RR の判定）:
+> ```go
+> func (r RecordNSEC) Covers(owner, name DomainName) bool
+> func (r RecordNSEC) HasType(t ResourceType) bool
+> func (r RecordNSEC3) Covers(owner, name DomainName) (bool, error)
+> func (r RecordNSEC3) CoversHash(ownerHash, qnameHash []byte) bool
+> func (r RecordNSEC3) Matches(owner, name DomainName) (bool, error)
+> func (r RecordNSEC3) MatchesHash(ownerHash, qnameHash []byte) bool
+> func (r RecordNSEC3) HasType(t ResourceType) bool
+> ```
+> zone レベル（署名済みゾーンのチェーン探索。要望時の案どおり `Zone` を受け取る形）:
+> ```go
+> func (z Zone) NSEC3Match(qnameHash []byte, iterations uint16, salt []byte) (owner DomainName, ok bool)
+> func (z Zone) NSEC3Cover(qnameHash []byte, iterations uint16, salt []byte) (owner DomainName, nextHash []byte, ok bool)
+> ```
+> いずれもラップアラウンドを処理。サンプルの `nsecCover`（→ `RecordNSEC.Covers`）、`nsec3Match`（→ `Zone.NSEC3Match` / `RecordNSEC3.MatchesHash`）、`nsec3Cover`（→ `Zone.NSEC3Cover` / `RecordNSEC3.CoversHash`）はこれらで置き換えられる。
 
 ### 概要
-不在証明の中核である「名前に一致する NSEC/NSEC3」「区間が名前（ハッシュ）を網羅する NSEC3（ラップアラウンド含む）」の判定を手書きしました（`nsecCover` / `nsec3Match` / `nsec3Cover`）。
+不在証明の中核である「名前に一致する NSEC/NSEC3」「区間が名前（ハッシュ）を網羅する NSEC3（ラップアラウンド含む）」の判定を手書きしていました（`nsecCover` / `nsec3Match` / `nsec3Cover`）。
 
-### 位置づけ
-これは単なるメッセージ操作ではなく「ソート済みオーナー集合／NSEC3 チェーン」というサーバ側の状態を前提とします。dnsmsg（メッセージ・名前・DNSSEC プリミティブのライブラリ）に入れるか、DFW 側（例えば `dfw/zone` のような応答支援パッケージ）に入れるかは設計判断が必要です。
-
-- dnsmsg に入れるなら、`Zone` を受け取る形が候補:
-  ```go
-  // 入力ハッシュを区間が網羅する NSEC3 RR を返す（なければ ok=false）。
-  func (z Zone) NSEC3Cover(hash []byte, params NSEC3Params) (RecordNSEC3, bool)
-  ```
-- DFW に入れるなら #1〜#2（ハッシュ・エンコード）だけ dnsmsg にあれば、cover/match は DFW 側で薄く実装できます。
-
-**提案**: まず #1・#2 を dnsmsg に追加し、cover/match の置き場所はその後に判断する。#1・#2 があれば本項の自前実装は大幅に簡素化されます。
+### 位置づけ（当初の検討）
+これは単なるメッセージ操作ではなく「ソート済みオーナー集合／NSEC3 チェーン」というサーバ側の状態を前提とします。dnsmsg に入れるか DFW 側に入れるか設計判断が必要、としていました。結果として **dnsmsg に、単体 RR 用（record メソッド）と署名済みゾーン用（`Zone` メソッド）の両レベルで実装**されました。NSEC3 チェーン探索は要望時の案（`Zone` を受け取る形）どおりです。
 
 ---
 
