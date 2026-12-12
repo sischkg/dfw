@@ -69,5 +69,4 @@ cat Kexample.com.+015+NNNNN.key   # ; 257 3 15 の行末の base64 を使う
 
 > メモ: このサンプルが成立するには、dnsmsg の `ParseZone` が
 > `dnssec-signzone` のネイティブ出力（`( )` 折り返しの base64 と
-> `YYYYMMDDHHmmSS` 形式の日時）を読める必要がある（dnsmsg 修正 #5・#6、
-> `docs/dnsmsg-fix-request.md`）。
+> `YYYYMMDDHHmmSS` 形式の日時）を読める必要がある（dnsmsg 修正 #5・#6）。

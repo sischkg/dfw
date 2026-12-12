@@ -1,6 +1,6 @@
 # DFW 公開API設計
 
-DFWの公開APIの形に関する決定事項。要件は [requirements.md](requirements.md)、依存ライブラリの棚卸しは [dnsmsg-audit.md](dnsmsg-audit.md) を参照。
+DFWの公開APIの形に関する決定事項。要件は [requirements.md](requirements.md) を参照。
 
 本書は [todo.md](todo.md) の未決定項目「公開APIの形」の決定内容を記録する。シグネチャは方針を示すものであり、実装時に細部（命名・引数順・補助型）を調整しうる。
 
