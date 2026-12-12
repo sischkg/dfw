@@ -116,6 +116,12 @@ dig @127.0.0.1 -p 8053 host.deleg.example.com A   # 委譲（referral）
 go run ./skeleton -listen 127.0.0.1:8053
 ```
 
+## 利用者向けドキュメント
+
+* [Getting Started](docs/getting-started.md) — 導入と最小のサーバ
+* [使用方法ガイド](docs/guide.md) — 機能別の詳しい使い方（EDNS・TSIG・DNSSEC・AXFR・NOTIFY・ログ・統計・異常応答など）
+* [API リファレンス](docs/api-reference.md) — 公開 API の一覧
+
 ## 設計ドキュメント
 
 * [公開API設計](docs/api-design.md)
