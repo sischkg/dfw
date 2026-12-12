@@ -38,12 +38,12 @@ func TestNSEC3NoData(t *testing.T) {
 	resp := &dnsmsg.Message{}
 	z.denyNoData(resp, mustName(t, "www.example.com."), true)
 
-	match := z.nsec3Match(z.hashName(mustName(t, "www.example.com.")))
-	if match == nil {
+	match, ok := z.nsec3MatchName(mustName(t, "www.example.com."))
+	if !ok {
 		t.Fatal("no matching NSEC3 for www.example.com.")
 	}
-	if !hasNSEC3Owner(resp, match.rr.Name) {
-		t.Errorf("NODATA proof missing the matching NSEC3 (owner %s)", match.rr.Name.String())
+	if !hasNSEC3Owner(resp, match) {
+		t.Errorf("NODATA proof missing the matching NSEC3 (owner %s)", match)
 	}
 }
 
@@ -56,16 +56,23 @@ func TestNSEC3NXDomain(t *testing.T) {
 	z.denyNXDomain(resp, qname, true)
 
 	ce := mustName(t, "example.com.")
-	matchCE := z.nsec3Match(z.hashName(ce))
-	coverNC := z.nsec3Cover(z.hashName(qname)) // next closer == qname here
-	coverWC := z.nsec3Cover(z.hashName(wildcard(ce)))
+	wc, err := ce.WildcardName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	matchCE, ok1 := z.nsec3MatchName(ce)
+	coverNC, ok2 := z.nsec3CoverName(qname) // next closer == qname here
+	coverWC, ok3 := z.nsec3CoverName(wc)
 
-	for _, want := range []*nsec3Entry{matchCE, coverNC, coverWC} {
-		if want == nil {
-			t.Fatal("expected NSEC3 entry was nil")
+	for _, want := range []struct {
+		owner string
+		ok    bool
+	}{{matchCE, ok1}, {coverNC, ok2}, {coverWC, ok3}} {
+		if !want.ok {
+			t.Fatal("expected NSEC3 entry was missing")
 		}
-		if !hasNSEC3Owner(resp, want.rr.Name) {
-			t.Errorf("NXDOMAIN proof missing NSEC3 owner %s", want.rr.Name.String())
+		if !hasNSEC3Owner(resp, want.owner) {
+			t.Errorf("NXDOMAIN proof missing NSEC3 owner %s", want.owner)
 		}
 	}
 	// Each NSEC3 appears at most once.
@@ -82,9 +89,9 @@ func TestNSEC3NXDomain(t *testing.T) {
 	}
 }
 
-func hasNSEC3Owner(resp *dnsmsg.Message, owner dnsmsg.DomainName) bool {
+func hasNSEC3Owner(resp *dnsmsg.Message, owner string) bool {
 	for _, rr := range resp.AuthoritySection {
-		if rr.Type == dnsmsg.TYPE_NSEC3 && rr.Name.Equal(owner) {
+		if rr.Type == dnsmsg.TYPE_NSEC3 && lower(rr.Name.String()) == owner {
 			return true
 		}
 	}

@@ -17,31 +17,27 @@
 // delegations in a signed zone, so the proofs above are sufficient. Both NSEC
 // and NSEC3 negative answers validate in a resolver: delv reports
 // "; negative response, fully validated" for NXDOMAIN and NODATA.
+//
+// The denial-of-existence and name arithmetic use dnsmsg helpers directly:
+// NSEC3Hash, Zone.NSEC3Match / Zone.NSEC3Cover, RecordNSEC.Covers,
+// DomainName.IsSubdomainOf / WildcardName / ParentDomainNames.
 package authzone
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha1"
-	"encoding/base32"
 	"fmt"
 	"log"
 	"net/netip"
 	"os"
 	"os/signal"
-	"sort"
 	"strings"
 	"syscall"
 
 	"github.com/sischkg/dfw"
 	"github.com/sischkg/dnsmsg"
 )
-
-// nsec3HexEncoding is the base32hex alphabet (RFC 4648 Section 7), no padding,
-// used for NSEC3 owner-name labels (RFC 5155).
-var nsec3HexEncoding = base32.HexEncoding.WithPadding(base32.NoPadding)
 
 // Mode selects how a zone proves non-existence.
 type Mode int
@@ -68,26 +64,18 @@ type Zone struct {
 	delegations []dnsmsg.DomainName
 
 	// Filled by finalize/sign.
-	index   map[string]map[dnsmsg.ResourceType][]dnsmsg.ResourceRecord
-	rrsigs  map[string][]dnsmsg.ResourceRecord
-	soa     []dnsmsg.ResourceRecord
-	nsecOwn []dnsmsg.DomainName // NSEC owners, canonical order (NSEC mode)
-	keys    *dfw.DNSSECKeyStore
-	dnskey  *dnsmsg.DNSSECKey
+	index  map[string]map[dnsmsg.ResourceType][]dnsmsg.ResourceRecord
+	rrsigs map[string][]dnsmsg.ResourceRecord
+	soa    []dnsmsg.ResourceRecord
+	keys   *dfw.DNSSECKeyStore
+	dnskey *dnsmsg.DNSSECKey
 
-	// NSEC3 chain (NSEC3 mode), sorted by hashed owner.
-	nsec3     []nsec3Entry
+	// NSEC3 parameters used to sign (NSEC3 mode). The NSEC3 proofs call
+	// z.zone.NSEC3Match / NSEC3Cover, which recompute the chain from the
+	// authoritative owner names in z.zone (no NSEC3/RRSIG records, so the
+	// chain is not polluted by the hashed-label owner names).
 	nsec3Salt []byte
 	nsec3Iter uint16
-}
-
-// nsec3Entry is one link of the NSEC3 hash chain: the hashed owner interval
-// (ownerHash, nextHash] and the NSEC3 record (plus its RRSIGs) to serve.
-type nsec3Entry struct {
-	ownerHash []byte
-	nextHash  []byte
-	rr        dnsmsg.ResourceRecord
-	rrsig     []dnsmsg.ResourceRecord
 }
 
 // New starts a zone with the given origin (for example "example.com.") and
@@ -204,7 +192,10 @@ func (z *Zone) sign(mode Mode, iterations uint16) (*Zone, error) {
 	if mode == NSEC {
 		signRRs, err = z.keys.SignZone(z.zone, key)
 	} else {
-		signRRs, err = z.keys.SignZoneNSEC3(z.zone, key, dfw.NSEC3Params{Iterations: iterations})
+		params := dfw.NSEC3Params{Iterations: iterations}
+		z.nsec3Iter = params.Iterations
+		z.nsec3Salt = params.Salt
+		signRRs, err = z.keys.SignZoneNSEC3(z.zone, key, params)
 	}
 	if err != nil {
 		return nil, err
@@ -238,52 +229,6 @@ func (z *Zone) build(extra []dnsmsg.ResourceRecord) {
 	}
 	// SOA for authority sections.
 	z.soa = z.index[z.originLC][dnsmsg.TYPE_SOA]
-
-	switch z.mode {
-	case NSEC:
-		// NSEC owners in canonical order, for the covering search.
-		for _, types := range z.index {
-			if len(types[dnsmsg.TYPE_NSEC]) > 0 {
-				z.nsecOwn = append(z.nsecOwn, types[dnsmsg.TYPE_NSEC][0].Name)
-			}
-		}
-		sort.Slice(z.nsecOwn, func(i, j int) bool {
-			return bytes.Compare(z.nsecOwn[i].CanonicalWireFormat(), z.nsecOwn[j].CanonicalWireFormat()) < 0
-		})
-	case NSEC3:
-		z.buildNSEC3Chain()
-	}
-}
-
-// buildNSEC3Chain collects the NSEC3 records into a hash-sorted chain whose
-// intervals the denial-of-existence proofs search.
-func (z *Zone) buildNSEC3Chain() {
-	for owner, types := range z.index {
-		recs := types[dnsmsg.TYPE_NSEC3]
-		if len(recs) == 0 {
-			continue
-		}
-		n3, ok := recs[0].RData.(dnsmsg.RecordNSEC3)
-		if !ok {
-			continue
-		}
-		label, _, _ := strings.Cut(owner, ".")
-		ownerHash, err := nsec3HexEncoding.DecodeString(strings.ToUpper(label))
-		if err != nil {
-			continue
-		}
-		z.nsec3Salt = n3.Salt
-		z.nsec3Iter = n3.Iterations
-		z.nsec3 = append(z.nsec3, nsec3Entry{
-			ownerHash: ownerHash,
-			nextHash:  n3.NextHashedName,
-			rr:        recs[0],
-			rrsig:     z.rrsigFor(owner, dnsmsg.TYPE_NSEC3),
-		})
-	}
-	sort.Slice(z.nsec3, func(i, j int) bool {
-		return bytes.Compare(z.nsec3[i].ownerHash, z.nsec3[j].ownerHash) < 0
-	})
 }
 
 // TrustAnchorLine returns the zone's DNSKEY in presentation form, suitable as a
@@ -369,12 +314,11 @@ func (s *Server) ServeDNS(w dfw.ResponseWriter, r *dfw.Request) error {
 
 // selectZone returns the hosted zone whose origin is the longest suffix of name.
 func (s *Server) selectZone(name dnsmsg.DomainName) *Zone {
-	nl := lower(name.String())
 	var best *Zone
 	bestLabels := -1
 	for _, z := range s.zones {
-		if nl == z.originLC || inZone(nl, z.originLC) {
-			if n := labelCount(z.originLC); n > bestLabels {
+		if name.IsSubdomainOf(z.origin) {
+			if n := len(z.origin.ParentDomainNames()); n > bestLabels {
 				best, bestLabels = z, n
 			}
 		}
@@ -388,7 +332,7 @@ func (z *Zone) answer(resp *dnsmsg.Message, q dnsmsg.QuestionSectionEntry, do bo
 	qn := lower(q.QName.String())
 
 	// Delegation referral: a cut point above the name, not the apex.
-	if dp := z.delegationFor(qn); dp != "" {
+	if dp := z.delegationFor(q.QName); dp != "" {
 		resp.AA = 0
 		resp.AuthoritySection = append(resp.AuthoritySection, z.index[dp][dnsmsg.TYPE_NS]...)
 		return
@@ -415,11 +359,12 @@ func (z *Zone) answer(resp *dnsmsg.Message, q dnsmsg.QuestionSectionEntry, do bo
 	z.denyNXDomain(resp, q.QName, do)
 }
 
-func (z *Zone) delegationFor(qn string) string {
+// delegationFor returns the lowercase owner of the delegation cut point at or
+// above qname, or "" when none applies.
+func (z *Zone) delegationFor(qname dnsmsg.DomainName) string {
 	for _, dp := range z.delegations {
-		d := lower(dp.String())
-		if qn == d || inZone(qn, d) {
-			return d
+		if qname.IsSubdomainOf(dp) {
+			return lower(dp.String())
 		}
 	}
 	return ""
@@ -456,15 +401,17 @@ func (z *Zone) denyNoData(resp *dnsmsg.Message, qname dnsmsg.DomainName, do bool
 		resp.AuthoritySection = append(resp.AuthoritySection, z.index[owner][dnsmsg.TYPE_NSEC]...)
 		resp.AuthoritySection = append(resp.AuthoritySection, z.rrsigFor(owner, dnsmsg.TYPE_NSEC)...)
 	case NSEC3:
-		if e := z.nsec3Match(z.hashName(qname)); e != nil {
-			z.addNSEC3(resp, e)
+		if h, ok := z.nsec3Hash(qname); ok {
+			if owner, ok := z.zone.NSEC3Match(h, z.nsec3Iter, z.nsec3Salt); ok {
+				z.addNSEC3(resp, lower(owner.String()))
+			}
 		}
 	}
 }
 
 // denyNXDomain proves that qname does not exist.
 //
-//   - NSEC: the NSEC whose interval covers qname (canonical predecessor).
+//   - NSEC: the NSEC whose interval covers qname.
 //   - NSEC3: the closest-encloser proof (RFC 5155 Section 7.2.1): an NSEC3 that
 //     matches the closest encloser, one that covers the next closer name, and
 //     one that covers the source of synthesis (the wildcard at the closest
@@ -475,7 +422,7 @@ func (z *Zone) denyNXDomain(resp *dnsmsg.Message, qname dnsmsg.DomainName, do bo
 	}
 	switch z.mode {
 	case NSEC:
-		if owner := z.nsecCover(qname); owner != "" {
+		if owner, ok := z.nsecCover(qname); ok {
 			resp.AuthoritySection = append(resp.AuthoritySection, z.index[owner][dnsmsg.TYPE_NSEC]...)
 			resp.AuthoritySection = append(resp.AuthoritySection, z.rrsigFor(owner, dnsmsg.TYPE_NSEC)...)
 		}
@@ -485,121 +432,95 @@ func (z *Zone) denyNXDomain(resp *dnsmsg.Message, qname dnsmsg.DomainName, do bo
 			return
 		}
 		seen := map[string]bool{}
-		addOnce := func(e *nsec3Entry) {
-			if e == nil {
+		addOnce := func(owner string, ok bool) {
+			if !ok || owner == "" || seen[owner] {
 				return
 			}
-			key := e.rr.Name.String()
-			if seen[key] {
-				return
-			}
-			seen[key] = true
-			z.addNSEC3(resp, e)
+			seen[owner] = true
+			z.addNSEC3(resp, owner)
 		}
-		addOnce(z.nsec3Match(z.hashName(ce)))           // closest encloser exists
-		addOnce(z.nsec3Cover(z.hashName(nextCloser)))   // next closer does not
-		addOnce(z.nsec3Cover(z.hashName(wildcard(ce)))) // no wildcard synthesis
-	}
-}
-
-// nsecCover returns the NSEC owner whose interval covers qname: the canonical
-// predecessor, wrapping to the last owner when qname sorts before the first.
-func (z *Zone) nsecCover(qname dnsmsg.DomainName) string {
-	if len(z.nsecOwn) == 0 {
-		return ""
-	}
-	qc := qname.CanonicalWireFormat()
-	pred := z.nsecOwn[len(z.nsecOwn)-1] // wrap-around default
-	for _, o := range z.nsecOwn {
-		if bytes.Compare(o.CanonicalWireFormat(), qc) < 0 {
-			pred = o
+		addOnce(z.nsec3MatchName(ce))         // closest encloser exists
+		addOnce(z.nsec3CoverName(nextCloser)) // next closer does not
+		if wc, err := ce.WildcardName(); err == nil {
+			addOnce(z.nsec3CoverName(wc)) // no wildcard synthesis
 		}
 	}
-	return lower(pred.String())
 }
 
-// hashName returns the NSEC3 hash of name using the zone's salt and iterations.
-func (z *Zone) hashName(name dnsmsg.DomainName) []byte {
-	wire := name.CanonicalWireFormat()
-	h := sha1.New()
-	h.Write(wire)
-	h.Write(z.nsec3Salt)
-	digest := h.Sum(nil)
-	for i := uint16(1); i < z.nsec3Iter; i++ {
-		h = sha1.New()
-		h.Write(digest)
-		h.Write(z.nsec3Salt)
-		digest = h.Sum(nil)
+// nsec3Hash hashes name with the zone's NSEC3 parameters.
+func (z *Zone) nsec3Hash(name dnsmsg.DomainName) ([]byte, bool) {
+	h, err := dnsmsg.NSEC3Hash(name, dnsmsg.HashAlgorithmSHA1, z.nsec3Iter, z.nsec3Salt)
+	if err != nil {
+		return nil, false
 	}
-	return digest
+	return h, true
 }
 
-// nsec3Match returns the chain entry whose hashed owner equals hash.
-func (z *Zone) nsec3Match(hash []byte) *nsec3Entry {
-	for i := range z.nsec3 {
-		if bytes.Equal(z.nsec3[i].ownerHash, hash) {
-			return &z.nsec3[i]
+// nsec3MatchName returns the lowercase owner of the NSEC3 matching name.
+func (z *Zone) nsec3MatchName(name dnsmsg.DomainName) (string, bool) {
+	h, ok := z.nsec3Hash(name)
+	if !ok {
+		return "", false
+	}
+	owner, ok := z.zone.NSEC3Match(h, z.nsec3Iter, z.nsec3Salt)
+	if !ok {
+		return "", false
+	}
+	return lower(owner.String()), true
+}
+
+// nsec3CoverName returns the lowercase owner of the NSEC3 covering name.
+func (z *Zone) nsec3CoverName(name dnsmsg.DomainName) (string, bool) {
+	h, ok := z.nsec3Hash(name)
+	if !ok {
+		return "", false
+	}
+	owner, _, ok := z.zone.NSEC3Cover(h, z.nsec3Iter, z.nsec3Salt)
+	if !ok {
+		return "", false
+	}
+	return lower(owner.String()), true
+}
+
+// addNSEC3 appends the NSEC3 record at owner and its RRSIGs to the authority
+// section.
+func (z *Zone) addNSEC3(resp *dnsmsg.Message, owner string) {
+	resp.AuthoritySection = append(resp.AuthoritySection, z.index[owner][dnsmsg.TYPE_NSEC3]...)
+	resp.AuthoritySection = append(resp.AuthoritySection, z.rrsigFor(owner, dnsmsg.TYPE_NSEC3)...)
+}
+
+// nsecCover returns the lowercase owner of the NSEC record whose interval
+// covers qname (RecordNSEC.Covers handles canonical order and wrap-around).
+func (z *Zone) nsecCover(qname dnsmsg.DomainName) (string, bool) {
+	for owner, types := range z.index {
+		recs := types[dnsmsg.TYPE_NSEC]
+		if len(recs) == 0 {
+			continue
+		}
+		if n, ok := recs[0].RData.(dnsmsg.RecordNSEC); ok && n.Covers(recs[0].Name, qname) {
+			return owner, true
 		}
 	}
-	return nil
-}
-
-// nsec3Cover returns the chain entry whose interval (ownerHash, nextHash)
-// covers hash, honoring the one wrap-around link where ownerHash >= nextHash.
-func (z *Zone) nsec3Cover(hash []byte) *nsec3Entry {
-	for i := range z.nsec3 {
-		e := &z.nsec3[i]
-		cmpOwner := bytes.Compare(e.ownerHash, hash)
-		cmpNext := bytes.Compare(hash, e.nextHash)
-		if bytes.Compare(e.ownerHash, e.nextHash) < 0 {
-			if cmpOwner < 0 && cmpNext < 0 {
-				return e
-			}
-		} else {
-			// Wrap-around link (largest owner): covers the gap past the end
-			// and before the first owner.
-			if cmpOwner < 0 || cmpNext < 0 {
-				return e
-			}
-		}
-	}
-	return nil
-}
-
-// addNSEC3 appends an NSEC3 record and its RRSIGs to the authority section.
-func (z *Zone) addNSEC3(resp *dnsmsg.Message, e *nsec3Entry) {
-	resp.AuthoritySection = append(resp.AuthoritySection, e.rr)
-	resp.AuthoritySection = append(resp.AuthoritySection, e.rrsig...)
+	return "", false
 }
 
 // closestEncloser returns the longest ancestor of qname that exists in the zone
 // (the closest encloser) and the next closer name (one label longer, toward
 // qname). It assumes qname does not exist.
 func (z *Zone) closestEncloser(qname dnsmsg.DomainName) (ce, nextCloser dnsmsg.DomainName, ok bool) {
-	labels := strings.Split(strings.TrimSuffix(lower(qname.String()), "."), ".")
-	originLabels := labelCount(z.originLC)
-	// Try ancestors from the longest proper suffix down to the origin.
-	for start := 1; start <= len(labels)-originLabels; start++ {
-		cand := strings.Join(labels[start:], ".") + "."
-		cn, err := dnsmsg.NewDomainNameFromString(cand)
-		if err != nil {
-			continue
+	// ParentDomainNames yields [qname, parent, ..., origin, ...], most
+	// specific first. qname does not exist, so start at its first parent.
+	parents := qname.ParentDomainNames()
+	for i := 1; i < len(parents); i++ {
+		cand := parents[i]
+		if !cand.IsSubdomainOf(z.origin) {
+			break
 		}
-		if z.nsec3Match(z.hashName(cn)) != nil {
-			nc, err := dnsmsg.NewDomainNameFromString(strings.Join(labels[start-1:], ".") + ".")
-			if err != nil {
-				return ce, nextCloser, false
-			}
-			return cn, nc, true
+		if _, matched := z.nsec3MatchName(cand); matched {
+			return cand, parents[i-1], true
 		}
 	}
 	return ce, nextCloser, false
-}
-
-// wildcard returns the "*.name" source of synthesis for name.
-func wildcard(name dnsmsg.DomainName) dnsmsg.DomainName {
-	w, _ := dnsmsg.NewDomainNameFromString("*." + lower(name.String()))
-	return w
 }
 
 // ednsFlags returns the EDNS flags for a response, mirroring the DO bit.
@@ -616,20 +537,4 @@ func lower(s string) string {
 		s += "."
 	}
 	return s
-}
-
-// inZone reports whether name (lowercase, trailing dot) is a proper subdomain
-// of origin (lowercase, trailing dot).
-func inZone(name, origin string) bool {
-	if origin == "." {
-		return name != "."
-	}
-	return strings.HasSuffix(name, "."+origin)
-}
-
-func labelCount(fqdn string) int {
-	if fqdn == "." {
-		return 0
-	}
-	return strings.Count(strings.TrimSuffix(fqdn, "."), ".") + 1
 }
