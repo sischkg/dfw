@@ -1,9 +1,11 @@
 # dnsmsg 修正依頼
 
-DFW の DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）の過程で、dnsmsg に 3 件の不具合を確認しました。本書はその修正依頼です。
+DFW の DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）の過程で、dnsmsg に 3 件の不具合を確認しました。本書はその修正依頼です。さらに、署名済みゾーンファイルのロード機能（`ZoneSet` / `ParseZone`）の検証で、`dnssec-signzone` のネイティブ出力を読めない相互運用の不具合を 2 件（#5・#6）確認しました。
 
 > **対応状況: #1〜#4 すべて修正済み ✅**（#4 は `v0.1.1-0.20261212014850-60345e1a135a` で確認）。
 > DFW 側の暫定回避コードは削除し、サンプルは NSEC3 の反復回数を RFC 9276 推奨の 0 に変更しました。`delv` による検証は、NSEC/NSEC3 いずれの署名ゾーンでも、肯定応答・DNSKEY が `; fully validated`、**不在証明（NXDOMAIN のクロージャ証明、NODATA）**が `; negative response, fully validated` を確認。付録に記載していた DNSKEY 自己署名検証の事象も解消しました。
+>
+> **#5・#6 は未修正** ⬜。`ParseZone`（`v0.1.1-0.20261212045311-4ecdc6deb43e`）は `dnssec-signzone` が出力した署名済みゾーンファイルを読めず、「署名済みゾーンをそのままロードする」サンプル（`examples/loadzone-signed`）がブロックされています。未署名ゾーンのロード（`examples/loadzone`）は影響を受けず、動作確認済みです。
 
 - **報告時の対象バージョン**: `github.com/sischkg/dnsmsg` commit `05aef83fd6de`（擬似バージョン `v0.1.1-0.20261211154116-05aef83fd6de`）
 - **#1〜#3 修正確認バージョン**: commit `0d260c343ab4`（`v0.1.1-0.20261211211223-0d260c343ab4`）
@@ -16,6 +18,10 @@ DFW の DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec3`）
 | 2 | NSEC3 レコードのオーナー名がハッシュ名でない | 高 | NSEC3 の不在証明が RFC 非準拠で検証不能 | ✅ 修正済み |
 | 3 | NSEC3 署名で反復回数 0 を拒否 | 中 | RFC 9276 推奨の 0 回が使えない | ✅ 修正済み |
 | 4 | `TYPE_NSEC` の値が 32（正しくは 47） | 高 | NSEC がワイヤ上 NIMLOC(32) になり、NSEC 署名ゾーンの不在証明が検証不能 | ✅ 修正済み |
+| 5 | `ParseZone` が `( )` 折り返しの base64 を結合しない | 高 | RRSIG/DNSKEY 等を含む署名済みゾーンファイルをロードできない | ⬜ 未修正 |
+| 6 | RRSIG の日時 `YYYYMMDDHHmmSS` 形式を拒否 | 中 | `dnssec-signzone` 既定出力の RRSIG をパースできない | ⬜ 未修正 |
+
+#5・#6 の報告時対象バージョン: `v0.1.1-0.20261212045311-4ecdc6deb43e`。
 
 ---
 
@@ -137,6 +143,69 @@ NSEC3（タイプ 50）・NSEC3PARAM（タイプ 51）は正しいため影響�
 
 ### DFW 側の状況
 NSEC サンプル（`examples/dnssec-nsec`）の不在証明ロジックは実装済みで、本修正により `delv` で NXDOMAIN・NODATA ともに完全検証できる。NSEC3 サンプル（`examples/dnssec-nsec3`）も同様に完全検証できる。
+
+---
+
+## 5. `ParseZone` が括弧折り返しの base64 を結合しない（署名済みゾーンを読めない）⬜ 未修正
+
+### 概要
+`ParseZone` は `( )` による複数行 RDATA を 1 論理行に連結しますが、その際 base64 フィールド（RRSIG の署名、DNSKEY の公開鍵など）の**内部に空白が残ったまま**per-type パーサ（`NewRecordRRSIGFromString` 等）へ渡されます。これらのパーサは base64 フィールド中の空白を許容しないため、パースに失敗します。
+
+`dnssec-signzone`（および一般的な署名ツール）は base64 を一定幅で折り返して出力するため、**署名済みゾーンファイルは必ずこの形**になります。結果として `ParseZone` / `ReadZoneFile` / `ZoneSet.LoadFile` で署名済みゾーンを読み込めません。
+
+> 補足: dnsmsg 自身の `Zone.String()` は base64 を折り返さず 1 トークンで出力するため、**dnsmsg 内部の round-trip は成立**します。本件は `dnssec-signzone` 等の外部出力に対する相互運用の問題です。
+
+### 影響
+- `examples/loadzone-signed`（署名済みゾーンをそのままロードするサンプル）が実装できない。
+- 一般に、BIND 等で署名したゾーンファイルを dnsmsg でロードできない。
+
+### 再現
+```
+example.com. 3600 IN SOA ns1.example.com. admin.example.com. 1 7200 3600 1209600 3600
+    3600 RRSIG SOA 15 2 3600 1797049085 1800073085 3283 example.com. (
+        sBkTmoLKFKdurbsmkoDBZ43GTuZblIZireEO
+        NyaoZhictbc9n51ghfNfRR4aX7oVrMeRrj3b
+        zQXCxKzxy8GxCw== )
+```
+→ `line 2: invalid RRSIG record format "SOA 15 2 3600 ... example.com. sBkTmo... Nyao... zQXC..."`
+
+同じ署名を 1 トークンに連結（`sBkTmo...zQXC...==`）すれば成功するため、原因は「連結後に base64 中の空白が残る」こと。
+
+### 期待
+RFC 1035 §5.1 は `( )` 内で任意の空白・改行を許容します。base64/base32 で表現される RDATA フィールド（RRSIG 署名、DNSKEY/CDNSKEY 公開鍵、DS/CDS/TLSA の 16 進、NSEC3 の salt/hash など）は、フィールド内の空白を除去してからデコードすべきです。
+
+### 修正案
+`( )` 連結後、末尾の base64/16 進フィールドについては per-type パーサ側で空白を除去して 1 トークンに結合してからデコードする（または `ParseZone` 側で「最後の可変長フィールド」の空白を畳む）。少なくとも RRSIG・DNSKEY は必須。
+
+### テスト案
+`dnssec-signzone` 出力（または `( )` で折り返した RRSIG/DNSKEY）を `ParseZone` でロードし、ワイヤ化して元の RDATA と一致することを確認。
+
+---
+
+## 6. RRSIG の inception/expiration が `YYYYMMDDHHmmSS` 形式だと拒否される ⬜ 未修正
+
+### 概要
+RRSIG の Signature Inception / Expiration は、RFC 4034 §3.2 で **`YYYYMMDDHHmmSS`（14 桁）形式**または**エポック秒の 10 進整数**のいずれでも表記できると定められています。しかし `NewRecordRRSIGFromString` は整数（エポック秒）のみを受け付け、14 桁形式を拒否します。`dnssec-signzone` は既定で 14 桁形式を出力します。
+
+### 影響
+`dnssec-signzone` 既定出力の RRSIG をパースできない（#5 を解消しても本件単独で失敗する）。
+
+### 再現
+```
+... RRSIG SOA 15 2 3600 20270116041805 20261212041805 3283 example.com. <sig>
+```
+→ `line N: invalid expiration "20270116041805"`
+
+（同じレコードで日時をエポック秒 `1800073085` / `1797049085` にすれば成功する。）
+
+### 期待
+RFC 4034 §3.2 の両形式を受理する。`YYYYMMDDHHmmSS`（UTC）はエポック秒へ変換して格納。
+
+### 修正案
+`NewRecordRRSIGFromString` の inception/expiration パースで、14 桁かつ数値なら `time.Parse("20060102150405", ...)`（UTC）で解釈、それ以外は従来どおり整数エポック秒として解釈する。
+
+### テスト案
+両形式が同一のワイヤ値になることを確認。`dnssec-signzone` 出力の RRSIG を `ParseZone` でロードできることを確認。
 
 ---
 

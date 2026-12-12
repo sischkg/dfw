@@ -95,6 +95,7 @@ go test ./...
 - `examples/dnssec-nsec/` — DNSSEC署名済みゾーン（NSEC）。起動時にEd25519鍵を生成し、ゾーンを署名してRRSIG付きで応答する。
 - `examples/dnssec-nsec3/` — DNSSEC署名済みゾーン（NSEC3）。NSEC3PARAMも公開する。
 - `examples/multizone/` — 複数ゾーンを1サーバで提供（親 example.com・同居する子 sub.example.com・無関係な example.net の3ゾーン）。最長一致によるゾーン選択と委譲（referral）を実演。
+- `examples/loadzone/` — 未署名のマスターファイル（RFC 1035）を `dfw.ZoneSet` で読み込んで提供。肯定応答・CNAME 追跡・委譲 referral・NODATA/NXDOMAIN（SOA 付き）を実演。
 - `skeleton/` — ハンドラだけ書けば動く雛形。
 
 ```sh
@@ -118,6 +119,11 @@ dig @127.0.0.1 -p 8053 +dnssec example.com NSEC3PARAM
 go run ./examples/multizone -listen 127.0.0.1:8053
 dig @127.0.0.1 -p 8053 a.sub.example.com A        # 子ゾーンが権威応答
 dig @127.0.0.1 -p 8053 host.deleg.example.com A   # 委譲（referral）
+
+go run ./examples/loadzone -listen 127.0.0.1:8053  # 未署名ゾーンファイルをロード
+dig @127.0.0.1 -p 8053 www.example.com A          # 192.0.2.10
+dig @127.0.0.1 -p 8053 ftp.example.com A          # CNAME -> www + A
+dig @127.0.0.1 -p 8053 nope.example.com A         # NXDOMAIN
 
 go run ./skeleton -listen 127.0.0.1:8053
 ```

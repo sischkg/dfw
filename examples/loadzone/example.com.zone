@@ -1,0 +1,23 @@
+; Unsigned master file (RFC 1035) for the DFW loadzone example.
+; Loaded at startup with dfw.ZoneSet.LoadFile.
+$ORIGIN example.com.
+$TTL 1h
+@       IN SOA  ns1.example.com. admin.example.com. (
+                2026121201 ; serial
+                7200       ; refresh (2h)
+                3600       ; retry   (1h)
+                1209600    ; expire  (2w)
+                3600 )     ; minimum (1h, negative-cache TTL)
+@       IN NS   ns1.example.com.
+@       IN NS   ns2.example.com.
+@       IN MX   10 mail.example.com.
+@       IN TXT  "v=spf1 -all"
+ns1     IN A    192.0.2.1
+ns2     IN A    192.0.2.2
+mail    IN A    192.0.2.3
+www     IN A    192.0.2.10
+www     IN AAAA 2001:db8::10
+ftp     IN CNAME www.example.com.
+; A delegated child zone (cut point): queries at/below are referred.
+sub     IN NS   ns1.sub.example.com.
+sub     IN NS   ns2.sub.example.com.
