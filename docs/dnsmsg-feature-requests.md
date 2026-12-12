@@ -3,22 +3,28 @@
 DFW のサンプル実装（特に `examples/internal/authzone` の DNSSEC 不在証明）で dnsmsg に自前実装を書かざるを得なかった処理と、DFW に追加予定の機能（ゾーンファイルのロード）を実装するにあたり dnsmsg 側に置くのが健全と考えられる機能をまとめます。いずれも DNS メッセージ／名前／DNSSEC／ゾーンデータを扱う dnsmsg に置くのが自然な機能です。
 
 - 本書は **機能追加** の要望です。既存機能の不具合は [dnsmsg-fix-request.md](dnsmsg-fix-request.md)（#1〜#4、対応済み）を参照してください。
-- 行番号・シグネチャは `v0.1.1-0.20261212014850-60345e1a135a` 時点のもの。
+
+> **対応状況: #1〜#4 は実装済み ✅**（`v0.1.1-0.20261212025114-7f48b94ada6a` で確認）。
+> #5（NSEC/NSEC3 の match/cover）は要検討のまま（置き場所未定。DFW 側で薄く実装する想定）。#6（ゾーンファイルのパース）は未実装。
+
+- 行番号・シグネチャは、未実装項目は `v0.1.1-0.20261212014850-60345e1a135a`、実装済み項目は確認版 `v0.1.1-0.20261212025114-7f48b94ada6a` 時点のもの。
 
 ## 優先度まとめ
 
-| # | 要望 | 優先度 | 根拠（サンプルでの自前実装） |
-|---|------|--------|------------------------------|
-| 1 | NSEC3 名前ハッシュの公開関数 | 高 | `authzone.go` の `hashName`（SHA-1＋salt＋iterations を手書き） |
-| 2 | NSEC3 オーナー名の base32hex エンコード／デコード | 高 | `nsec3HexEncoding`（base32hex）と `NextHashedName` のデコード |
-| 3 | サブドメイン（ゾーン包含）判定の述語 | 中 | `inZone` / `closestEncloser` のラベル操作 |
-| 4 | ワイルドカード名の生成ヘルパー | 低 | `wildcard`（`*.` 付与） |
-| 5 | （検討）NSEC/NSEC3 の match/cover 判定 | 要検討 | `nsecCover` / `nsec3Match` / `nsec3Cover` |
-| 6 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 |
+| # | 要望 | 優先度 | 根拠（サンプルでの自前実装） | 状況 |
+|---|------|--------|------------------------------|------|
+| 1 | NSEC3 名前ハッシュの公開関数 | 高 | `authzone.go` の `hashName`（SHA-1＋salt＋iterations を手書き） | ✅ 実装済み |
+| 2 | NSEC3 オーナー名の base32hex エンコード／デコード | 高 | `nsec3HexEncoding`（base32hex）と `NextHashedName` のデコード | ✅ 実装済み |
+| 3 | サブドメイン（ゾーン包含）判定の述語 | 中 | `inZone` / `closestEncloser` のラベル操作 | ✅ 実装済み |
+| 4 | ワイルドカード名の生成ヘルパー | 低 | `wildcard`（`*.` 付与） | ✅ 実装済み |
+| 5 | （検討）NSEC/NSEC3 の match/cover 判定 | 要検討 | `nsecCover` / `nsec3Match` / `nsec3Cover` | ⬜ 要検討 |
+| 6 | ゾーンファイル（マスターファイル形式）のパース | 高 | DFW のゾーンロード機能で必要。`Zone.String()` の逆処理が未提供 | ⬜ 未実装 |
 
 ---
 
-## 1. NSEC3 名前ハッシュの公開関数（優先度: 高）
+## 1. NSEC3 名前ハッシュの公開関数（優先度: 高）✅ 実装済み
+
+> 実装確認: `func NSEC3Hash(name DomainName, hashAlgorithm uint8, iterations uint16, salt []byte) ([]byte, error)` が追加された。`Zone.SignNSEC3` と同一の計算（RFC 5155 §5、canonical wire ‖ salt を iterations 回）を公開。
 
 ### 概要
 NSEC3 の不在証明では、**応答時にクエリ名・closest encloser・next closer・ワイルドカードのハッシュ値**を計算する必要があります。dnsmsg は `Zone.SignNSEC3` の内部でハッシュを計算していますが、単一名をハッシュする関数が公開されていません。このためサンプルでは RFC 5155 §5 のハッシュ（`SHA-1(名前のcanonical wire ‖ salt)` を `iterations` 回）を手書きしました。
@@ -53,7 +59,9 @@ func NSEC3Hash(name DomainName, hashAlgorithm uint8, iterations uint16, salt []b
 
 ---
 
-## 2. NSEC3 オーナー名の base32hex エンコード／デコード（優先度: 高）
+## 2. NSEC3 オーナー名の base32hex エンコード／デコード（優先度: 高）✅ 実装済み
+
+> 実装確認: `func NSEC3OwnerName(hash []byte, origin DomainName) (DomainName, error)` と逆変換 `func NSEC3HashFromOwnerName(owner DomainName) ([]byte, error)` が追加された。`Zone.SignNSEC3` が書くオーナー名と完全一致し、`NextHashedName`（生ハッシュ）との相互変換ができる。
 
 ### 概要
 NSEC3 RR のオーナー名第 1 ラベルは、ハッシュ値を base32hex（RFC 4648 §7、小文字・パディングなし）でエンコードしたものです（RFC 5155 §7.1）。また `NextHashedName` フィールドは**生のハッシュ値**なので、チェーンを扱うにはハッシュ ↔ ラベルの相互変換が要ります。サンプルでは自前で変換しました。
@@ -77,7 +85,9 @@ func NSEC3HashFromOwnerName(owner DomainName) ([]byte, error)
 
 ---
 
-## 3. サブドメイン（ゾーン包含）判定の述語（優先度: 中）
+## 3. サブドメイン（ゾーン包含）判定の述語（優先度: 中）✅ 実装済み
+
+> 実装確認: `func (d DomainName) IsSubdomainOf(ancestor DomainName) bool` が追加された（ラベル単位・大小文字無視。自身とルートも真）。`inZone` は不要になる。
 
 ### 概要
 「ある名前が別の名前の配下か」「クエリ名の closest encloser（ゾーン内に存在する最長の祖先）」を求める処理を手書きしました。`ParentDomainNames` と `Equal` で組み立てられるものの、ラベル文字列の分割・接尾辞比較を自前で書く必要がありました。
@@ -102,7 +112,9 @@ func (d DomainName) IsSubdomainOf(ancestor DomainName) bool
 
 ---
 
-## 4. ワイルドカード名の生成ヘルパー（優先度: 低）
+## 4. ワイルドカード名の生成ヘルパー（優先度: 低）✅ 実装済み
+
+> 実装確認: `func (d DomainName) WildcardName() (DomainName, error)` が追加された（`*.d`、RFC 4592。長さ超過時はエラー）。
 
 ### 概要
 不在証明では `*.<closest encloser>` を頻繁に作ります。サンプルでは先頭に `*` ラベルを足す関数を書きました。
