@@ -2,8 +2,11 @@ package dfw
 
 import (
 	"encoding/base64"
+	"io"
 	"net"
+	"net/http"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -264,4 +267,131 @@ func TestMetricsCollector(t *testing.T) {
 	if peak := st.tcpPeak.Load(); peak != 2 {
 		t.Errorf("tcp peak = %d, want 2", peak)
 	}
+}
+
+// freeLoopbackPort returns a currently-free loopback TCP port. There is an
+// inherent race between closing the probe listener and the caller binding the
+// port, but it is adequate for a loopback test.
+func freeLoopbackPort(t *testing.T) netip.AddrPort {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("probe listen: %v", err)
+	}
+	ap := ln.Addr().(*net.TCPAddr).AddrPort()
+	_ = ln.Close()
+	return ap
+}
+
+// TestCustomMetricsCollector checks that an application-supplied collector,
+// passed via MetricsConfig.Collectors, is served on the metrics endpoint
+// alongside the framework's own metrics. It models the "per-zone query count"
+// use case.
+func TestCustomMetricsCollector(t *testing.T) {
+	zoneQueries := prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "myapp",
+			Name:      "zone_queries_total",
+			Help:      "Queries received per zone.",
+		},
+		[]string{"zone"},
+	)
+
+	h := HandlerFunc(func(w ResponseWriter, r *Request) error {
+		zoneQueries.WithLabelValues("example.com").Inc()
+		return answerA([4]byte{192, 0, 2, 1})(w, r)
+	})
+
+	mAddr := freeLoopbackPort(t)
+	cfg := Config{
+		Metrics: MetricsConfig{
+			Listeners:  []netip.AddrPort{mAddr},
+			Collectors: []prometheus.Collector{zoneQueries},
+		},
+	}
+	_, udp, _ := testServer(t, cfg, h)
+
+	// Drive two queries through the handler so the custom counter advances.
+	for i := range 2 {
+		queryUDP(t, udp, buildQuery(t, uint16(i), "example.com.", dnsmsg.TYPE_A, false))
+	}
+
+	body := scrapeMetrics(t, mAddr)
+	// The framework's own metrics are still present...
+	if !strings.Contains(body, "dfw_queries_total") {
+		t.Errorf("framework metric dfw_queries_total missing from endpoint")
+	}
+	// ...and so is the application's custom metric with the expected value.
+	if !strings.Contains(body, `myapp_zone_queries_total{zone="example.com"} 2`) {
+		t.Errorf("custom metric missing or wrong value; body:\n%s", body)
+	}
+}
+
+// TestCustomMetricsCollectorErrors checks that bad Collectors are reported by
+// Start rather than silently ignored.
+func TestCustomMetricsCollectorErrors(t *testing.T) {
+	loop := netip.MustParseAddr("127.0.0.1")
+	base := func() Config {
+		return Config{
+			DisableSignals: true,
+			Listeners: []ListenConfig{
+				{Transport: UDP, AddrPort: netip.AddrPortFrom(loop, 0)},
+			},
+			Metrics: MetricsConfig{Listeners: []netip.AddrPort{freeLoopbackPort(t)}, LogInterval: -1},
+		}
+	}
+	h := answerA([4]byte{192, 0, 2, 1})
+
+	t.Run("nil", func(t *testing.T) {
+		cfg := base()
+		cfg.Metrics.Collectors = []prometheus.Collector{nil}
+		srv, err := New(cfg, h)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		// On a Start error the framework closes any listeners it already
+		// opened, so no Shutdown is needed here.
+		if err := srv.Start(); err == nil || !strings.Contains(err.Error(), "Collectors[0] is nil") {
+			t.Fatalf("Start error = %v, want nil-collector error", err)
+		}
+	})
+
+	t.Run("duplicate", func(t *testing.T) {
+		dup := func() prometheus.Collector {
+			return prometheus.NewCounter(prometheus.CounterOpts{Namespace: "myapp", Name: "dup_total", Help: "x"})
+		}
+		cfg := base()
+		cfg.Metrics.Collectors = []prometheus.Collector{dup(), dup()}
+		srv, err := New(cfg, h)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		if err := srv.Start(); err == nil || !strings.Contains(err.Error(), "custom metrics collector 1") {
+			t.Fatalf("Start error = %v, want duplicate-registration error", err)
+		}
+	})
+}
+
+// scrapeMetrics fetches the metrics endpoint and returns the body.
+func scrapeMetrics(t *testing.T, ap netip.AddrPort) string {
+	t.Helper()
+	var lastErr error
+	// The endpoint goroutine may not be serving the instant Start returns; retry
+	// briefly.
+	for range 50 {
+		resp, err := http.Get("http://" + ap.String() + "/metrics")
+		if err != nil {
+			lastErr = err
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /metrics status %d", resp.StatusCode)
+		}
+		return string(b)
+	}
+	t.Fatalf("GET /metrics: %v", lastErr)
+	return ""
 }

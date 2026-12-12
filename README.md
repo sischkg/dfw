@@ -97,6 +97,7 @@ go test ./...
 - `examples/multizone/` — 複数ゾーンを1サーバで提供（親 example.com・同居する子 sub.example.com・無関係な example.net の3ゾーン）。最長一致によるゾーン選択と委譲（referral）を実演。
 - `examples/loadzone/` — 未署名のマスターファイル（RFC 1035）を `dfw.ZoneSet` で読み込んで提供。肯定応答・CNAME 追跡・委譲 referral・NODATA/NXDOMAIN（SOA 付き）を実演。
 - `examples/loadzone-signed/` — `dnssec-keygen`/`dnssec-signzone` でオフライン署名済みのゾーンファイルを `dfw.ZoneSet` で読み込み、そのまま配信（NSEC）。RRSIG 付き応答と NSEC による不在証明を `delv` で完全検証。
+- `examples/custom-metrics/` — 利用者が独自の Prometheus メトリクス（ゾーンごとのクエリ数 `myapp_zone_queries_total{zone}`）を `MetricsConfig.Collectors` で追加し、標準メトリクスと同じ `/metrics` で公開する実演。
 - `skeleton/` — ハンドラだけ書けば動く雛形。
 
 ```sh

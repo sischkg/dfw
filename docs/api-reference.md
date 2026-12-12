@@ -208,14 +208,36 @@ type LogConfig struct {
 
 ```go
 type MetricsConfig struct {
-	Listeners      []netip.AddrPort // Prometheus エンドポイント。nil で 127.0.0.1:9153 と [::1]:9153。非 nil 空で HTTP 無効
-	Path           string           // メトリクスの HTTP パス。空で "/metrics"
-	AllowFrom      []netip.Prefix   // スクレイプ許可アドレス。nil でループバックのみ
-	Namespace      string           // メトリクス名プレフィックス。空で DefaultMetricsNamespace
-	LogInterval    time.Duration    // 統計ログ間隔。0 で DefaultStatsLogInterval。負で無効
-	ResetPeakOnLog bool             // ログ毎に TCP ピーク接続ゲージをリセット。既定 false
+	Listeners      []netip.AddrPort         // Prometheus エンドポイント。nil で 127.0.0.1:9153 と [::1]:9153。非 nil 空で HTTP 無効
+	Path           string                   // メトリクスの HTTP パス。空で "/metrics"
+	AllowFrom      []netip.Prefix           // スクレイプ許可アドレス。nil でループバックのみ
+	Namespace      string                   // フレームワーク自身のメトリクス名プレフィックス。空で DefaultMetricsNamespace
+	Collectors     []prometheus.Collector   // 利用者が追加する独自メトリクス。同じエンドポイントで公開
+	LogInterval    time.Duration            // 統計ログ間隔。0 で DefaultStatsLogInterval。負で無効
+	ResetPeakOnLog bool                     // ログ毎に TCP ピーク接続ゲージをリセット。既定 false
 }
 ```
+
+#### 独自メトリクスの追加（Collectors）
+
+`Collectors` に自前の [`prometheus.Collector`](https://pkg.go.dev/github.com/prometheus/client_golang/prometheus#Collector)（`CounterVec`・`Gauge`・`Histogram` など）を渡すと、フレームワーク標準のメトリクスと同じ `/metrics` エンドポイントで一緒に公開されます。ゾーンごとのクエリ数のようなアプリ固有の統計を足すための拡張点です。
+
+- メトリクスは利用者が所有します。`Collectors` に列挙し、参照を保持して、ハンドラ内で更新します。
+- 名前は `Namespace`（既定 `dfw`）と衝突しない独自のものにしてください。衝突や重複登録、`nil` 要素があると `Start` がエラーを返します。
+- 定期ログ出力（`LogInterval`）に含まれるのはフレームワーク標準の項目のみです。独自メトリクスは `/metrics` で参照します。
+
+```go
+zoneQueries := prometheus.NewCounterVec(
+	prometheus.CounterOpts{Namespace: "myapp", Name: "zone_queries_total", Help: "Queries per zone."},
+	[]string{"zone"},
+)
+cfg := dfw.Config{
+	Metrics: dfw.MetricsConfig{Collectors: []prometheus.Collector{zoneQueries}},
+}
+// ハンドラ内で: zoneQueries.WithLabelValues(zone).Inc()
+```
+
+動く例は [`examples/custom-metrics`](../examples/custom-metrics) を参照。
 
 ### QueryLogConfig
 

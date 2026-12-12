@@ -28,6 +28,16 @@ func (s *Server) startMetrics() error {
 	if err := reg.Register(newMetricsCollector(s.stats, ns)); err != nil {
 		return fmt.Errorf("dfw: cannot register metrics: %w", err)
 	}
+	// Register any application-supplied collectors so their metrics appear on
+	// the same endpoint as the framework's own.
+	for i, c := range mc.Collectors {
+		if c == nil {
+			return fmt.Errorf("dfw: Metrics.Collectors[%d] is nil", i)
+		}
+		if err := reg.Register(c); err != nil {
+			return fmt.Errorf("dfw: cannot register custom metrics collector %d: %w", i, err)
+		}
+	}
 
 	listeners := mc.Listeners
 	if listeners == nil {

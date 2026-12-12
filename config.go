@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"net/netip"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // Default configuration values (see docs/api-design.md).
@@ -152,7 +154,20 @@ type MetricsConfig struct {
 	AllowFrom []netip.Prefix
 
 	// Namespace is the metric name prefix. Empty means DefaultMetricsNamespace.
+	// It applies only to the framework's own metrics; custom Collectors choose
+	// their own names.
 	Namespace string
+
+	// Collectors are additional Prometheus collectors the application supplies,
+	// registered alongside the framework's own metrics and served on the same
+	// endpoint. Use this to export application-specific statistics such as a
+	// per-zone query count: create a prometheus.CounterVec (or any other
+	// collector), list it here, keep a reference, and update it from your
+	// handler. Each collector must use metric names distinct from the
+	// framework's and from each other, or Start reports a registration error.
+	// Pick your own Namespace in the collector's Opts; do not reuse the
+	// framework Namespace above. See examples/custom-metrics.
+	Collectors []prometheus.Collector
 
 	// LogInterval is how often statistics are logged. Zero means
 	// DefaultStatsLogInterval. Negative disables periodic logging.

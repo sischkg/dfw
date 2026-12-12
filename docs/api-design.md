@@ -338,6 +338,15 @@ const (
 - `dfw_dnssec_signs_total`（署名機能の呼び出し回数）
 - `dfw_query_size_bytes_total` / `dfw_reply_size_bytes_total`
 
+### 利用者による独自メトリクスの追加
+
+フレームワーク標準の統計に加えて、利用者がアプリ固有の値（例: ゾーンごとのクエリ数）を公開できる拡張点を設ける。`prometheus/client_golang` を公開依存として採用済みなので、**利用者が自前の `prometheus.Collector` を登録できる**のが最も素直で強力なインターフェースと判断した。独自の抽象型は増やさない。
+
+- `MetricsConfig.Collectors []prometheus.Collector` に列挙した collector を、フレームワークのレジストリに標準メトリクスと並べて登録し、同一の `/metrics` で公開する。
+- 名前空間・名前・ラベルは利用者が完全に制御する（`Namespace` はフレームワーク標準メトリクスのみに適用）。名前衝突・重複登録・`nil` は `Start` がエラーで報告する（黙殺しない）。
+- 値の更新はハンドラ内で行う。ハンドラは任意の値（collector への参照）をクロージャで保持できるため、フレームワーク側に更新用 API は設けない。
+- 定期ログ出力はフレームワーク標準項目のみを対象とする（独自メトリクスは `/metrics` で参照する前提。ログ項目はハードコードであり、カーディナリティ無制限なラベル付き値をログに混ぜない方針）。
+
 ### 公開設定
 
 ```go
@@ -346,6 +355,7 @@ type MetricsConfig struct {
     Listeners   []netip.AddrPort // 既定 127.0.0.1:9153, [::1]:9153
     AllowFrom   []netip.Prefix   // 接続元IP制限。未指定は 127.0.0.1, ::1
     Namespace   string           // メトリクス名プレフィックス。既定 dfw
+    Collectors  []prometheus.Collector // 利用者が追加する独自メトリクス
     LogInterval time.Duration    // 定期ログ出力間隔。既定 1分
     ResetPeakOnLog bool          // 定期出力時にピーク値を自動リセット。既定 false
 }
