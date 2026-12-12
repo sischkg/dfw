@@ -18,8 +18,8 @@
 //
 // where anchor.key holds the logged DNSKEY as a static-key trust anchor. The
 // signatures are RFC-valid (the authzone package has a test that verifies them
-// with the dnsmsg verifier); denial-of-existence (NXDOMAIN/NODATA) proofs are
-// simplified, so a strict validator may reject negative answers. See the
+// with the dnsmsg verifier), and denial-of-existence (NXDOMAIN/NODATA) proofs
+// validate: delv reports "; negative response, fully validated". See the
 // authzone package doc.
 package main
 

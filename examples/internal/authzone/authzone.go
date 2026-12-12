@@ -14,10 +14,9 @@
 //   - returning a delegation referral for names below an in-zone cut point.
 //
 // The example zones have no empty non-terminals, wildcards, opt-out or in-zone
-// delegations in a signed zone, so the proofs above are sufficient. NSEC
-// negative answers currently do not validate in a resolver because this dnsmsg
-// version numbers NSEC as type 32 (NIMLOC) instead of 47; see
-// docs/dnsmsg-fix-request.md. NSEC3 (types 50/51) is unaffected.
+// delegations in a signed zone, so the proofs above are sufficient. Both NSEC
+// and NSEC3 negative answers validate in a resolver: delv reports
+// "; negative response, fully validated" for NXDOMAIN and NODATA.
 package authzone
 
 import (

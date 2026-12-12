@@ -161,4 +161,4 @@ DNSSEC 署名ゾーンのサンプル実装（`examples/dnssec-nsec` / `examples
 1. **NSEC3PARAM に型ビットマップが付く（RFC 5155 §4 違反）** → ✅ 修正済み。`RecordNSEC3PARAM` から `Types` を廃止し、RDATA は Hash/Flags/Iterations/Salt のみ。
 2. **`Zone.SignNSEC3` が NSEC3 レコードのオーナー名をハッシュ名にしない** → ✅ 修正済み。base32hex のハッシュ名（RFC 5155 §7.1）を使うよう修正。
 3. **NSEC3 の反復回数 0 を受け付けない** → ✅ 修正済み。`iterations == 0` を許可（サンプルは RFC 9276 推奨の 0 回に変更）。
-4. **`TYPE_NSEC` の値が 32（正しくは 47）** → ⬜ 未修正。NSEC がワイヤ上 NIMLOC(32) になり、NSEC 署名ゾーンの不在証明がリゾルバで検証できない（NSEC3 は影響なし）。
+4. **`TYPE_NSEC` の値が 32（正しくは 47）** → ✅ 修正済み。`TYPE_NSEC = 47` に修正され、NSEC 署名ゾーンの不在証明が `delv` で完全検証できる。
