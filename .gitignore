@@ -22,3 +22,6 @@ go.work.sum
 .DS_Store
 /loadzone
 /loadzone-signed
+
+# Local-only reference compose (do not commit)
+/docker-compose-sample.yaml

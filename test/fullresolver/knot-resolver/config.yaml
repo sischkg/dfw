@@ -1,0 +1,17 @@
+# Knot Resolver 6 configuration. example.com is forwarded to the DFW
+# authoritative server with authoritative (stub) semantics. DNSSEC is off
+# (isolated network, no root chain).
+network:
+  listen:
+    - interface: 0.0.0.0
+      kind: dns
+
+dnssec: false
+
+forward:
+  - subtree: "example.com."
+    servers:
+      - 192.168.128.10
+    options:
+      authoritative: true
+      dnssec: false

@@ -1,0 +1,68 @@
+# Full-resolver interop test for a DFW authoritative server.
+#
+# The `auth` service is a DNS server built from this repository (the unsigned
+# `examples/loadzone`, authoritative for example.com). Four full resolvers —
+# BIND 9, Unbound, PowerDNS Recursor and Knot Resolver — are each configured to
+# treat `auth` as authoritative for example.com (stub / forward), so a query
+# through any of them is answered by the DFW server.
+#
+# DNSSEC validation is disabled in every resolver: the network is isolated and
+# there is no root zone, so there is no chain to validate against. This test
+# checks name-resolution interop, not DNSSEC. See README.md.
+#
+# Run: ./run-tests.sh   (requires Docker + docker compose)
+
+services:
+  auth:
+    build:
+      context: ../..
+      dockerfile: test/fullresolver/auth/Dockerfile
+    networks:
+      inet:
+        ipv4_address: 192.168.128.10
+
+  bind9:
+    image: internetsystemsconsortium/bind9:9.20
+    volumes:
+      - ./bind9/named.conf:/etc/bind/named.conf:ro
+    depends_on: [auth]
+    networks:
+      inet:
+        ipv4_address: 192.168.128.201
+
+  unbound:
+    build: ./unbound
+    depends_on: [auth]
+    networks:
+      inet:
+        ipv4_address: 192.168.128.202
+
+  pdns:
+    build: ./pdns
+    depends_on: [auth]
+    networks:
+      inet:
+        ipv4_address: 192.168.128.203
+
+  knot-resolver:
+    image: cznic/knot-resolver:v6.5.1
+    volumes:
+      - ./knot-resolver/config.yaml:/etc/knot-resolver/config.yaml:ro
+    depends_on: [auth]
+    networks:
+      inet:
+        ipv4_address: 192.168.128.204
+
+  client:
+    build: ./client
+    command: ["sleep", "infinity"]
+    networks:
+      inet:
+        ipv4_address: 192.168.128.100
+
+networks:
+  inet:
+    ipam:
+      config:
+        - subnet: 192.168.128.0/24
+          gateway: 192.168.128.254
