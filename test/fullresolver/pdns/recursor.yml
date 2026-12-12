@@ -1,0 +1,17 @@
+# PowerDNS Recursor 5.x YAML settings. example.com is forwarded to the DFW
+# authoritative server. A plain forward_zones entry (recursion bit off) sends
+# queries to the target and expects authoritative answers. DNSSEC validation
+# is off.
+incoming:
+  listen:
+    - 0.0.0.0
+  allow_from:
+    - 0.0.0.0/0
+dnssec:
+  validation: "off"
+recursor:
+  forward_zones:
+    - zone: example.com
+      forwarders:
+        - 192.168.128.10
+  qname_minimization: false
