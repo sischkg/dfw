@@ -96,6 +96,7 @@ go test ./...
 - `examples/dnssec-nsec3/` — DNSSEC署名済みゾーン（NSEC3）。NSEC3PARAMも公開する。
 - `examples/multizone/` — 複数ゾーンを1サーバで提供（親 example.com・同居する子 sub.example.com・無関係な example.net の3ゾーン）。最長一致によるゾーン選択と委譲（referral）を実演。
 - `examples/loadzone/` — 未署名のマスターファイル（RFC 1035）を `dfw.ZoneSet` で読み込んで提供。肯定応答・CNAME 追跡・委譲 referral・NODATA/NXDOMAIN（SOA 付き）を実演。
+- `examples/loadzone-signed/` — `dnssec-keygen`/`dnssec-signzone` でオフライン署名済みのゾーンファイルを `dfw.ZoneSet` で読み込み、そのまま配信（NSEC）。RRSIG 付き応答と NSEC による不在証明を `delv` で完全検証。
 - `skeleton/` — ハンドラだけ書けば動く雛形。
 
 ```sh
@@ -124,6 +125,9 @@ go run ./examples/loadzone -listen 127.0.0.1:8053  # 未署名ゾーンファイ
 dig @127.0.0.1 -p 8053 www.example.com A          # 192.0.2.10
 dig @127.0.0.1 -p 8053 ftp.example.com A          # CNAME -> www + A
 dig @127.0.0.1 -p 8053 nope.example.com A         # NXDOMAIN
+
+go run ./examples/loadzone-signed -listen 127.0.0.1:8053  # 署名済みゾーンファイルをロード
+delv @127.0.0.1 -p 8053 -a examples/loadzone-signed/example.com.anchor +root=example.com www.example.com A   # fully validated
 
 go run ./skeleton -listen 127.0.0.1:8053
 ```

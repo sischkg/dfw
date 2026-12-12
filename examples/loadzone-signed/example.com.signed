@@ -1,0 +1,96 @@
+; File written on Sat Dec 12 07:32:39 2026
+; dnssec_signzone version 9.18.49-1~deb12u3-Debian
+example.com.		3600	IN SOA	ns1.example.com. admin.example.com. (
+					2026121201 ; serial
+					7200       ; refresh (2 hours)
+					3600       ; retry (1 hour)
+					1209600    ; expire (2 weeks)
+					3600       ; minimum (1 hour)
+					)
+			3600	RRSIG	SOA 15 2 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					iAMGTzsezMD+uJFDqbJA8icpUcrEcP1taeo9
+					Qmyyrw/r9ukbU0I73kfL11ffEPfOHoNSjTHP
+					4tf8kTzWQGD2Bw== )
+			3600	NS	ns1.example.com.
+			3600	NS	ns2.example.com.
+			3600	RRSIG	NS 15 2 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					jlCZ0SuHLdn2qF0eKIHrvakH2KwuO3BwC8ze
+					TDVd1vdUS0upCWCTuOBg13bJKZasxpYWYomW
+					VbsSR/wYA36wDA== )
+			3600	MX	10 mail.example.com.
+			3600	RRSIG	MX 15 2 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					5IV6R8jZ60x93mjraVVdxmipR1JzB49eTFfn
+					qQd7TTMXbM5Eav2f5pd6XQCBR+x98BpA1okX
+					N/44V4Fl8LDmBg== )
+			3600	NSEC	mail.example.com. NS SOA MX RRSIG NSEC DNSKEY
+			3600	RRSIG	NSEC 15 2 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					sCAUDGxRuwxcThgk2X8FmwseV4oJJ/I77K7x
+					Zkb10Tl57pipsimU/LCuXrCTMjCfIVzWVqqY
+					LVw1nB+RY7/MCg== )
+			3600	DNSKEY	257 3 15 (
+					3k2bY2YejTc41+4xnldbCgv5mz+LUTNxqYfw
+					TOBW62o=
+					) ; KSK; alg = ED25519 ; key id = 23828
+			3600	RRSIG	DNSKEY 15 2 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					nmbU83YCmTL6VIILhxHVVlUlSzUa2ltTRfBx
+					y87kyYCy29lbyz/dHhvpgeyvzhb7knGw8VxE
+					QsgMXrb53pqGDg== )
+mail.example.com.	3600	IN A	192.0.2.3
+			3600	RRSIG	A 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					QV0zm3+ilrp4MXca186wfrJl/LMaNaCPeIXH
+					WyA8qbg8yF2QEtHUatZrsK9t0t1z9mHM3xHE
+					2OR2haORYI9UCA== )
+			3600	NSEC	ns1.example.com. A RRSIG NSEC
+			3600	RRSIG	NSEC 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					QM9VlIrjZuxRtw6tqRaMBbSLZ9MQ/sFQGBRp
+					T/qAt6lFG9cWn82ubG03IrEci2morS0VVUmy
+					ArhrBBmBcvZeCA== )
+ns2.example.com.	3600	IN A	192.0.2.2
+			3600	RRSIG	A 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					2YeKJ30s36NO//YwwvejtKhTvSo2j30LRPlR
+					PZRgIoaj0sVJS5FN7Mo8LRllY0gY/ParAvNM
+					VseOvEM3hP/pBQ== )
+			3600	NSEC	www.example.com. A RRSIG NSEC
+			3600	RRSIG	NSEC 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					OwqsTJcXGTg0FsyBT+SxfBe5h9yodsD24pHK
+					YE8Q8yHocYnXNPLeD63OchmlnmIbzOfzbazl
+					VfX7Zak0Sq+yAQ== )
+www.example.com.	3600	IN A	192.0.2.10
+			3600	RRSIG	A 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					K2CwWuTFozVhxbvo2EHkusKMTz9+gtQ7IgTP
+					Qfd5R52x6G0CJjXDx+CwArl/IS5sYbv3qM7P
+					2z4LYFwd3+9VCg== )
+			3600	AAAA	2001:db8::10
+			3600	RRSIG	AAAA 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					F4dEsyztUzFm4p+qo0Z9onuc5YgBtuWwIFlS
+					SO3ye7xRy1CPOGxd9VfZBpX9gzcC18mEz+bo
+					0NmX/6FpYBaNAw== )
+			3600	NSEC	example.com. A AAAA RRSIG NSEC
+			3600	RRSIG	NSEC 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					9bjrAbTFn707gkgns2Xz06bHXnZQswXm23/X
+					17A7TED9d7PqjqftJho64t70sEf9ErSeVdFo
+					nGzBF/h1xgBjDQ== )
+ns1.example.com.	3600	IN A	192.0.2.1
+			3600	RRSIG	A 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					hrzERrX8yj2qwQTsZIV9tZ+/ekOFpfC/SmWj
+					lisJDAgZpaYo6Mw9gFpsWFbWCkRyGNW/2epS
+					CMore4JtnkTNCA== )
+			3600	NSEC	ns2.example.com. A RRSIG NSEC
+			3600	RRSIG	NSEC 15 3 3600 (
+					20271212063239 20261212063239 23828 example.com.
+					TEXNh47ni8mNdH/BmhO7SI4Uba/SIlPcJ1pS
+					WKwUBiinAAOqeLSAK04J7J9iH8TqhyueHAUY
+					EcVoFDfn54Q7AQ== )
