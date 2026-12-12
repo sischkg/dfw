@@ -442,7 +442,7 @@ func (s *ZoneSet) Zones() []dnsmsg.Zone
 func (s *ZoneSet) Len() int
 ```
 
-origin で索く権威ゾーンの集合。マスターファイルのパースは dnsmsg（`ParseZone` / `ReadZoneFile`）に委譲する薄い便利層で、応答生成・署名・委任は行わない。
+origin で検索する権威ゾーンの集合。マスターファイルのパースは dnsmsg（`ParseZone` / `ReadZoneFile`）に委譲する薄い便利層で、応答生成・署名・委任は行わない。
 
 - `Add` … 既存の `dnsmsg.Zone` を追加。同一 origin は置き換え（大小文字無視）。ゼロ値の `ZoneSet` でも使用可。
 - `LoadReader` / `LoadFile` … マスターファイルを読み込んで追加し、パース結果を返す。`origin`／`defaultTTL` はファイル内に `$ORIGIN`／`$TTL` が無い場合の既定。失敗時はセットに追加しない。

@@ -205,7 +205,7 @@ func serve(w dfw.ResponseWriter, r *dfw.Request) error {
 
 ## ゾーンファイルの読み込み（ZoneSet）
 
-RFC 1035 のマスターファイル（BIND / NSD 共通構文のゾーンファイル）を読み込むための薄い便利層です。パース自体は dnsmsg の `ParseZone` / `ReadZoneFile` に委譲し、DFW 側は **複数ゾーンを origin で索く表**（`ZoneSet`）と、クエリ名に対する**最長一致**の選択を提供します。
+RFC 1035 のマスターファイル（BIND / NSD 共通構文のゾーンファイル）を読み込むための薄い便利層です。パース自体は dnsmsg の `ParseZone` / `ReadZoneFile` に委譲し、DFW 側は **複数ゾーンを origin で検索する表**（`ZoneSet`）と、クエリ名に対する**最長一致**の選択を提供します。
 
 `ZoneSet` は応答の組み立て・署名・委任は行いません。保持するのは `dnsmsg.Zone` の集合だけで、ハンドラがそこから応答を作ります。
 
