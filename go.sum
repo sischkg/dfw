@@ -18,8 +18,8 @@ github.com/prometheus/common v0.72.0 h1:tAYsE+sPJxIncDAobm4H5aQjmox9ZxEIIqPbiffa
 github.com/prometheus/common v0.72.0/go.mod h1:77NWqAQ2tXT7BIK40qjJdw5Acrsrg1TlHAnsQi3i6mk=
 github.com/prometheus/procfs v0.22.0 h1:6q9+/JL9IKAPbCmBrv9n5O5Ty3NKnciV5X7YGw0oics=
 github.com/prometheus/procfs v0.22.0/go.mod h1:CvmFr/GVhIjIvWJZW3tgkODBQMRIf0EyWMQLHCHab58=
-github.com/sischkg/dnsmsg v0.1.1-0.20261212045311-4ecdc6deb43e h1:zxBDP71gH4MgQddZGLDspfSSC19V/rclthMlAjD593s=
-github.com/sischkg/dnsmsg v0.1.1-0.20261212045311-4ecdc6deb43e/go.mod h1:o0F5U+1RzVUTKSoCbRJU6Gcoz9oj/flwEXPiM96Bceg=
+github.com/sischkg/dnsmsg v0.1.1-0.20261212072922-fb35b5a68e02 h1:CiU7s6Mi/tmhtjVGAPiiBAIQIqVxVTFtdRaRKAvhz4s=
+github.com/sischkg/dnsmsg v0.1.1-0.20261212072922-fb35b5a68e02/go.mod h1:o0F5U+1RzVUTKSoCbRJU6Gcoz9oj/flwEXPiM96Bceg=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
