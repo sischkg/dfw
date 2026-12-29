@@ -528,10 +528,12 @@ const (
 ### NotifyCallback
 
 ```go
-type NotifyCallback func(reply *dnsmsg.Message, err error)
+type NotifyCallback func(reply *dnsmsg.Message, raw []byte, err error)
 ```
 
 NOTIFY の応答、またはタイムアウトなどのエラー（この場合 `reply` は nil）で呼ばれます。タイムアウトは `reply == nil` かつ `err` がタイムアウトであることで区別できます。
+
+`raw` は応答のワイヤ列です。これを `dnsmsg.VerifyTSIG`（`RequestMAC` に送信した要求の MAC を渡す）に渡すことで、応答に付与された TSIG を検証できます。`raw` はバイト列を受信した場合は常に設定され、それをパースして `reply` を得るのに失敗した場合も設定されます。応答が届かなかった場合（タイムアウトなど）のみ nil です。
 
 ---
 

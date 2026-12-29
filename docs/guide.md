@@ -359,18 +359,20 @@ func serve(w dfw.ResponseWriter, r *dfw.Request) error {
 `Server.SendNotify` で明示的に NOTIFY を送れます（フレームワークが自発的に送ることはありません）。opcode と query ビット、セクション数はフレームワークが設定します。
 
 ```go
-cb := func(reply *dnsmsg.Message, err error) {
+cb := func(reply *dnsmsg.Message, raw []byte, err error) {
 	if err != nil {
 		// タイムアウトなど（reply は nil）
 		return
 	}
-	// reply を処理
+	// reply を処理。TSIG 署名した NOTIFY を送った場合は、raw と送信時の
+	// 要求 MAC を dnsmsg.VerifyTSIG に渡して応答の TSIG を検証できます。
 }
 err := srv.SendNotify(dst, dfw.UDP, msg, 3*time.Second, cb)
 ```
 
 - `cb` が `nil` なら応答を待ちません。
 - `cb` が非 nil なら `timeout` まで応答を待って呼び出します。タイムアウト時は `reply == nil` かつ `err` がタイムアウトエラーです。
+- `raw` は応答のワイヤ列で、`dnsmsg.VerifyTSIG(raw, key, &dnsmsg.TSIGVerifyOptions{RequestMAC: 送信時MAC})` に渡せば応答 TSIG を検証できます。
 - `SendNotify` はリクエスト送信後に返り、応答は非同期に `cb` へ渡されます。
 
 ## ログ

@@ -165,7 +165,7 @@ func (s *Server) SendNotify(
     cb NotifyCallback,
 ) error
 
-type NotifyCallback func(reply *dnsmsg.Message, err error) // err=timeout等
+type NotifyCallback func(reply *dnsmsg.Message, raw []byte, err error) // raw=応答ワイヤ(TSIG検証用), err=timeout等
 ```
 
 送受信は DFW 自前のトランスポート実装で行う（dnsmsg の送信機能 `SendQuery`/`Exchange`/`SendQueryWithTimeout` は使わない）。dnsmsg はメッセージの解析・組み立て・シリアライズにのみ用いる。OPCODE=NOTIFY の数値設定なども DFW 側で行う。

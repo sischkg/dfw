@@ -278,7 +278,7 @@ func TestSendNotify(t *testing.T) {
 
 	done := make(chan error, 1)
 	var gotID uint16
-	err = srv.SendNotify(secondary, UDP, &notifyMsg, 2*time.Second, func(reply *dnsmsg.Message, err error) {
+	err = srv.SendNotify(secondary, UDP, &notifyMsg, 2*time.Second, func(reply *dnsmsg.Message, raw []byte, err error) {
 		if reply != nil {
 			gotID = reply.ID
 		}
@@ -294,6 +294,96 @@ func TestSendNotify(t *testing.T) {
 		}
 		if gotID != 0x9999 {
 			t.Errorf("reply ID = %#x, want 0x9999", gotID)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("notify callback not called")
+	}
+}
+
+// TestSendNotifyTSIGResponse checks that the NotifyCallback receives the
+// reply's raw wire, so the sender can verify a TSIG the secondary put on its
+// NOTIFY response against the request's MAC.
+func TestSendNotifyTSIGResponse(t *testing.T) {
+	key := testTSIGKey(t)
+
+	// A "secondary" that echoes the NOTIFY, signing its response with the
+	// request's MAC as RequestMAC (RFC 8945).
+	pc, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pc.Close() }()
+	go func() {
+		buf := make([]byte, 65535)
+		n, from, err := pc.ReadFromUDPAddrPort(buf)
+		if err != nil {
+			return
+		}
+		q, err := dnsmsg.ParseWireFormat(buf[:n])
+		if err != nil {
+			return
+		}
+		var reqMAC []byte
+		for _, rr := range q.AdditionalSection {
+			if tsig, ok := rr.RData.(dnsmsg.RecordTSIG); ok {
+				reqMAC = tsig.MAC
+			}
+		}
+		reply := dnsmsg.Message{ID: q.ID, QR: dnsmsg.QRResponse, OPCODE: q.OPCODE, AA: 1}
+		reply.QuestionSection = q.QuestionSection
+		reply.QDCOUNT = uint16(len(q.QuestionSection))
+		rr, err := reply.SignTSIG(key, &dnsmsg.TSIGOptions{RequestMAC: reqMAC})
+		if err != nil {
+			return
+		}
+		reply.AdditionalSection = append(reply.AdditionalSection, rr)
+		reply.ARCOUNT++
+		var w dnsmsg.WireFormat
+		w.WriteWireFormat(reply)
+		_, _ = pc.WriteToUDPAddrPort([]byte(w), from)
+	}()
+
+	srv, _, _ := testServer(t, Config{}, answerA([4]byte{1, 2, 3, 4}))
+	secondary := pc.LocalAddr().(*net.UDPAddr).AddrPort()
+
+	// Build and TSIG-sign the NOTIFY exactly as SendNotify will transmit it:
+	// the opcode and QR bit SendNotify sets must already be in place before
+	// signing, or the MAC would not match the bytes on the wire.
+	var notifyMsg dnsmsg.Message
+	notifyMsg.ID = 0x9999
+	notifyMsg.OPCODE = dnsmsg.OpcodeNotify
+	notifyMsg.QR = dnsmsg.QRQuery
+	if err := notifyMsg.SetQuery("example.com.", dnsmsg.CLASS_IN, dnsmsg.TYPE_SOA); err != nil {
+		t.Fatal(err)
+	}
+	notifyMsg.QDCOUNT = 1
+	reqRR, err := notifyMsg.SignTSIG(key, nil)
+	if err != nil {
+		t.Fatalf("SignTSIG: %v", err)
+	}
+	notifyMsg.AdditionalSection = append(notifyMsg.AdditionalSection, reqRR)
+	notifyMsg.ARCOUNT++
+	reqMAC := reqRR.RData.(dnsmsg.RecordTSIG).MAC
+
+	done := make(chan error, 1)
+	err = srv.SendNotify(secondary, UDP, &notifyMsg, 2*time.Second, func(reply *dnsmsg.Message, raw []byte, err error) {
+		if err != nil {
+			done <- err
+			return
+		}
+		if raw == nil {
+			done <- io.ErrUnexpectedEOF
+			return
+		}
+		done <- dnsmsg.VerifyTSIG(raw, key, &dnsmsg.TSIGVerifyOptions{RequestMAC: reqMAC})
+	})
+	if err != nil {
+		t.Fatalf("SendNotify: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("reply TSIG did not verify: %v", err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("notify callback not called")

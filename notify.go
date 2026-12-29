@@ -12,7 +12,12 @@ import (
 // NotifyCallback is called with the reply to a NOTIFY, or with a non-nil error
 // (such as a timeout) and a nil reply. A timeout error can be told apart from a
 // received reply because reply is nil and err is a timeout.
-type NotifyCallback func(reply *dnsmsg.Message, err error)
+//
+// raw is the reply's wire form, so the caller can verify a TSIG on the reply
+// with dnsmsg.VerifyTSIG (passing the request's MAC as RequestMAC). raw is set
+// whenever bytes were received, including when parsing them into reply fails;
+// it is nil only when no reply arrived (for example on timeout).
+type NotifyCallback func(reply *dnsmsg.Message, raw []byte, err error)
 
 // SendNotify sends a DNS NOTIFY to dst over the chosen transport. The caller
 // builds msg (the framework sets the NOTIFY opcode and the query bit and fixes
@@ -66,7 +71,7 @@ func (s *Server) sendNotifyUDP(dst netip.AddrPort, wire []byte, timeout time.Dur
 		buf := make([]byte, 65535)
 		n, err := conn.Read(buf)
 		if err != nil {
-			cb(nil, err)
+			cb(nil, nil, err)
 			return
 		}
 		deliverReply(buf[:n], cb)
@@ -99,7 +104,7 @@ func (s *Server) sendNotifyTCP(dst netip.AddrPort, wire []byte, timeout time.Dur
 		defer func() { _ = conn.Close() }()
 		reply, err := readTCPMessage(conn, timeout)
 		if err != nil {
-			cb(nil, err)
+			cb(nil, nil, err)
 			return
 		}
 		deliverReply(reply, cb)
@@ -110,8 +115,8 @@ func (s *Server) sendNotifyTCP(dst netip.AddrPort, wire []byte, timeout time.Dur
 func deliverReply(raw []byte, cb NotifyCallback) {
 	reply, err := dnsmsg.ParseWireFormat(raw)
 	if err != nil {
-		cb(nil, err)
+		cb(nil, raw, err)
 		return
 	}
-	cb(&reply, nil)
+	cb(&reply, raw, nil)
 }
