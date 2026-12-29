@@ -98,6 +98,7 @@ go test ./...
 - `examples/loadzone/` — 未署名のマスターファイル（RFC 1035）を `dfw.ZoneSet` で読み込んで提供。肯定応答・CNAME 追跡・委譲 referral・NODATA/NXDOMAIN（SOA 付き）を実演。
 - `examples/loadzone-signed/` — `dnssec-keygen`/`dnssec-signzone` でオフライン署名済みのゾーンファイルを `dfw.ZoneSet` で読み込み、そのまま配信（NSEC）。RRSIG 付き応答と NSEC による不在証明を `delv` で完全検証。
 - `examples/custom-metrics/` — 利用者が独自の Prometheus メトリクス（ゾーンごとのクエリ数 `myapp_zone_queries_total{zone}`）を `MetricsConfig.Collectors` で追加し、標準メトリクスと同じ `/metrics` で公開する実演。
+- `examples/notify-tsig/` — TSIG 署名した NOTIFY を送り、応答の TSIG を検証する実演（送信側）。opcode/QR を設定してから署名する手順と、`NotifyCallback` の生ワイヤによる応答 TSIG 検証を示す。既定では鍵を共有するセカンダリも同一プロセスで起動し、外部設定なしで往復が完結する。
 - `skeleton/` — ハンドラだけ書けば動く雛形。
 
 ```sh
@@ -129,6 +130,9 @@ dig @127.0.0.1 -p 8053 nope.example.com A         # NXDOMAIN
 
 go run ./examples/loadzone-signed -listen 127.0.0.1:8053  # 署名済みゾーンファイルをロード
 delv @127.0.0.1 -p 8053 -a examples/loadzone-signed/example.com.anchor +root=example.com www.example.com A   # fully validated
+
+go run ./examples/notify-tsig                             # 同一プロセスのセカンダリへ署名 NOTIFY を送り応答 TSIG を検証
+go run ./examples/notify-tsig -run-demo-secondary=false -secondary 192.0.2.53:53  # 同一鍵を知る外部セカンダリへ送る
 
 go run ./skeleton -listen 127.0.0.1:8053
 ```

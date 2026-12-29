@@ -375,6 +375,44 @@ err := srv.SendNotify(dst, dfw.UDP, msg, 3*time.Second, cb)
 - `raw` は応答のワイヤ列で、`dnsmsg.VerifyTSIG(raw, key, &dnsmsg.TSIGVerifyOptions{RequestMAC: 送信時MAC})` に渡せば応答 TSIG を検証できます。
 - `SendNotify` はリクエスト送信後に返り、応答は非同期に `cb` へ渡されます。
 
+### TSIG 署名した NOTIFY を送る
+
+`SendNotify` は opcode と query ビット、セクション数を設定してからワイヤ化します。TSIG はヘッダも含めて署名するため、**署名時のバイト列と送出時のバイト列が一致している必要があります**。したがって `OPCODE`／`QR` を設定してから `SignTSIG` を呼び、TSIG レコードを追加セクションに付けて `ARCOUNT` を増やしたうえで `SendNotify` に渡します。応答の TSIG を検証するには、送信した要求の MAC を控えておきます。
+
+```go
+var msg dnsmsg.Message
+msg.ID = 0x9999
+// SendNotify が送出するヘッダと一致させるため、署名前に設定する。
+msg.OPCODE = dnsmsg.OpcodeNotify
+msg.QR = dnsmsg.QRQuery
+if err := msg.SetQuery("example.com.", dnsmsg.CLASS_IN, dnsmsg.TYPE_SOA); err != nil {
+	return err
+}
+msg.QDCOUNT = 1
+
+rr, err := msg.SignTSIG(key, nil) // key は dnsmsg.TSIGKey
+if err != nil {
+	return err
+}
+msg.AdditionalSection = append(msg.AdditionalSection, rr)
+msg.ARCOUNT++
+reqMAC := rr.RData.(dnsmsg.RecordTSIG).MAC // 応答 TSIG の検証に使う
+
+cb := func(reply *dnsmsg.Message, raw []byte, err error) {
+	if err != nil {
+		return
+	}
+	if err := dnsmsg.VerifyTSIG(raw, key, &dnsmsg.TSIGVerifyOptions{RequestMAC: reqMAC}); err != nil {
+		// 応答 TSIG の検証失敗
+		return
+	}
+	// 応答は認証済み
+}
+err = srv.SendNotify(dst, dfw.UDP, &msg, 3*time.Second, cb)
+```
+
+動く例は [`examples/notify-tsig`](../examples/notify-tsig/main.go) を参照してください（鍵を共有するセカンダリも同一プロセスで起動し、往復全体を実演します）。
+
 ## ログ
 
 フレームワークのログは `log/slog` を使います。`Config.Log`（`LogConfig`）のゼロ値は、stderr に Info レベル・テキスト形式で出力します。
