@@ -128,6 +128,66 @@ func axfrHandler() HandlerFunc {
 	}
 }
 
+// signedAXFRQuery builds a TSIG-signed AXFR query and returns its wire bytes
+// and the request MAC.
+func signedAXFRQuery(t *testing.T, key dnsmsg.TSIGKey, id uint16, name string) ([]byte, []byte) {
+	t.Helper()
+	var msg dnsmsg.Message
+	msg.ID = id
+	msg.QR = dnsmsg.QRQuery
+	if err := msg.SetQuery(name, dnsmsg.CLASS_IN, typeAXFR); err != nil {
+		t.Fatal(err)
+	}
+	msg.QDCOUNT = 1
+	rr, err := msg.SignTSIG(key, &dnsmsg.TSIGOptions{})
+	if err != nil {
+		t.Fatalf("SignTSIG: %v", err)
+	}
+	reqMAC := rr.RData.(dnsmsg.RecordTSIG).MAC
+	msg.AdditionalSection = append(msg.AdditionalSection, rr)
+	msg.ARCOUNT++
+	var w dnsmsg.WireFormat
+	w.WriteWireFormat(msg)
+	return []byte(w), reqMAC
+}
+
+// TestAXFRTSIGMultiMessageChain checks that a TSIG-signed AXFR streamed as
+// several envelopes follows the RFC 8945 Section 5.3.1 MAC chain: the first
+// envelope is signed against the request MAC with the full TSIG variables, and
+// each later envelope against the preceding envelope's MAC with timers only.
+func TestAXFRTSIGMultiMessageChain(t *testing.T) {
+	key := testTSIGKey(t)
+	store := NewTSIGKeyStore()
+	store.Add(key)
+	cfg := Config{
+		TSIGKeys: store,
+		AXFR:     AXFRPolicy{AllowTSIGKeys: []string{"key.example"}},
+	}
+	_, _, tcp := testServer(t, cfg, axfrHandler())
+
+	raw, reqMAC := signedAXFRQuery(t, key, 0x4243, "example.com.")
+	msgs := queryTCP(t, tcp, raw)
+	if len(msgs) != 3 {
+		t.Fatalf("got %d messages, want 3 (SOA, data, SOA)", len(msgs))
+	}
+
+	// The first envelope verifies against the request MAC (full variables);
+	// each later one against the prior envelope's MAC with timers only.
+	prior := reqMAC
+	for i, m := range msgs {
+		opts := &dnsmsg.TSIGVerifyOptions{RequestMAC: prior, TimersOnly: i > 0}
+		if err := dnsmsg.VerifyTSIG(dnsmsg.WireFormat(m), key, opts); err != nil {
+			t.Fatalf("envelope %d TSIG did not verify: %v", i, err)
+		}
+		resp := mustParse(t, m)
+		_, rec, ok := findTSIG(&resp)
+		if !ok {
+			t.Fatalf("envelope %d has no TSIG record", i)
+		}
+		prior = rec.MAC
+	}
+}
+
 func TestAXFRDefaultDeny(t *testing.T) {
 	_, _, tcp := testServer(t, Config{}, axfrHandler())
 	raw := buildQuery(t, 1, "example.com.", typeAXFR, false)

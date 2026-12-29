@@ -29,6 +29,14 @@ type responseWriter struct {
 	delay   time.Duration
 	written bool
 	dropped bool
+
+	// TSIG multi-message chaining state (RFC 8945 Section 5.3.1), kept per
+	// connection because one AXFR answer is streamed as several Reply calls on
+	// the same writer. tsigSentFirst records whether a signed envelope has
+	// already gone out; tsigPriorMAC is the MAC of the last one sent, used as
+	// the digest prefix for the next.
+	tsigSentFirst bool
+	tsigPriorMAC  []byte
 }
 
 func (w *responseWriter) Request() *Request { return w.req }
@@ -44,17 +52,46 @@ func (w *responseWriter) Reply(m *dnsmsg.Message, opts ...ReplyOption) error {
 	if w.req != nil {
 		tr = w.req.TSIG
 	}
-	wire, final, err := encodeResponse(m, tr, w.transport, udpLimit, o)
+	prefixMAC, timersOnly := w.tsigChainInputs(tr)
+	wire, final, err := encodeResponse(m, tr, w.transport, udpLimit, o, prefixMAC, timersOnly)
 	if err != nil {
 		return err
 	}
 	if err := w.sendFramed(wire); err != nil {
 		return err
 	}
+	w.advanceTSIGChain(tr, o, final)
 	w.srv.qlog.logReply(wire, final)
 	w.srv.stats.addReply(w.transport, rcodeName(final.RCODE), len(wire))
 	w.written = true
 	return nil
+}
+
+// tsigChainInputs returns the digest prefix MAC and timers-only flag for
+// signing the next envelope. The first signed envelope of an answer uses the
+// request MAC with the full TSIG variables; later ones chain on the preceding
+// envelope's MAC with timers only (RFC 8945 Section 5.3.1).
+func (w *responseWriter) tsigChainInputs(tr *TSIGResult) (prefixMAC []byte, timersOnly bool) {
+	if tr == nil || !tr.Verified {
+		return nil, false
+	}
+	if !w.tsigSentFirst {
+		return tr.requestMAC, false
+	}
+	return w.tsigPriorMAC, true
+}
+
+// advanceTSIGChain records the MAC of the envelope just sent so the next Reply
+// on this writer chains onto it. final is the message actually transmitted
+// (after any truncation), so its TSIG is the one the peer will chain from.
+func (w *responseWriter) advanceTSIGChain(tr *TSIGResult, o replyOptions, final *dnsmsg.Message) {
+	if tr == nil || !tr.Verified || o.noTSIG || final == nil {
+		return
+	}
+	if _, rec, ok := findTSIG(final); ok {
+		w.tsigPriorMAC = rec.MAC
+		w.tsigSentFirst = true
+	}
 }
 
 func (w *responseWriter) ReplyRaw(b []byte) error {

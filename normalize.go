@@ -19,13 +19,17 @@ func setCounts(m *dnsmsg.Message) {
 //   - TSIG: sign with the request's key when the request verified;
 //   - EDNS: on UDP, truncate with the TC bit when the response exceeds the
 //     size limit, re-signing TSIG over the truncated message.
-func encodeResponse(msg *dnsmsg.Message, tr *TSIGResult, transport Transport, udpLimit int, o replyOptions) ([]byte, *dnsmsg.Message, error) {
+//
+// prefixMAC and timersOnly carry the TSIG multi-message chaining state for an
+// AXFR answer (see signResponse); for a standalone response prefixMAC is the
+// request MAC and timersOnly is false.
+func encodeResponse(msg *dnsmsg.Message, tr *TSIGResult, transport Transport, udpLimit int, o replyOptions, prefixMAC []byte, timersOnly bool) ([]byte, *dnsmsg.Message, error) {
 	prepare := func(m *dnsmsg.Message) ([]byte, error) {
 		if !o.noCountFixup {
 			setCounts(m)
 		}
 		if !o.noTSIG {
-			if err := signResponse(m, tr); err != nil {
+			if err := signResponse(m, tr, prefixMAC, timersOnly); err != nil {
 				return nil, err
 			}
 		}

@@ -104,11 +104,17 @@ func (s *TSIGKeyStore) verifyRequest(msg *dnsmsg.Message, raw dnsmsg.WireFormat)
 // signResponse signs msg (which must already have correct section counts) with
 // the key the request verified against, appends the TSIG record and bumps
 // ARCOUNT. It is a no-op returning nil when the request was not TSIG-verified.
-func signResponse(msg *dnsmsg.Message, tr *TSIGResult) error {
+//
+// prefixMAC is the MAC prepended to the digest: the request MAC for a
+// standalone response or the first envelope of a multi-message (AXFR) answer,
+// or the MAC of the preceding envelope for a later one. timersOnly selects the
+// reduced TSIG-variable digest RFC 8945 Section 5.3.1 requires for the second
+// and later envelopes of a multi-message answer.
+func signResponse(msg *dnsmsg.Message, tr *TSIGResult, prefixMAC []byte, timersOnly bool) error {
 	if tr == nil || !tr.Verified || tr.key == nil {
 		return nil
 	}
-	rr, err := msg.SignTSIG(*tr.key, &dnsmsg.TSIGOptions{RequestMAC: tr.requestMAC})
+	rr, err := msg.SignTSIG(*tr.key, &dnsmsg.TSIGOptions{RequestMAC: prefixMAC, TimersOnly: timersOnly})
 	if err != nil {
 		return fmt.Errorf("dfw: TSIG signing failed: %w", err)
 	}
